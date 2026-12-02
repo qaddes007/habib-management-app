@@ -149,7 +149,7 @@ export default function Dashboard({ toast }) {
         </div>
 
         <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(data.all_time_paid) : '—'}</div></div>
-        <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
+        <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
         <button type="button" className="stat-card red" onClick={() => setUnpaidModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: 0 }}>
           <div className="label">Sale - Unpaid</div>
           <div className="value">{data ? fmt(data.all_time_remaining) : '—'}</div>

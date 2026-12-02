@@ -20,7 +20,8 @@ try {
 
 $period = $_GET['period'] ?? 'all';
 
-$today = date('Y-m-d');
+$currentDate = date('Y-m-d');
+$today = $currentDate;
 if (!empty($_GET['from']) && !empty($_GET['to'])) {
     $period = 'range';
 }
@@ -247,26 +248,32 @@ try {
     $stmt->execute([$from, $to]);
     $recentBills = $stmt->fetchAll();
 
-    $allTimeTo = date('Y-m-d', strtotime($today . ' +1 day'));
+    $allTimeTo = date('Y-m-d', strtotime($currentDate . ' +1 day'));
     $allStmt = $db->prepare("SELECT COUNT(*), COALESCE(SUM(grand_total),0), COALESCE(SUM(paid_amount),0), COALESCE(SUM(remaining_balance),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) < ?");
     $allStmt->execute([$allTimeTo]);
     [$allBillCount, $allGrand, $allPaid, $allRemaining, $allBillPersonal] = $allStmt->fetch(PDO::FETCH_NUM);
-    $allBusinessStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date <= ?');
-    $allBusinessStmt->execute([$today]);
+    $allBusinessStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date < ?');
+    $allBusinessStmt->execute([$allTimeTo]);
     $allBusinessExpenses = (float)$allBusinessStmt->fetchColumn();
-    $allPersonalStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date <= ?');
-    $allPersonalStmt->execute([$today]);
+    $allPersonalStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date < ?');
+    $allPersonalStmt->execute([$allTimeTo]);
     $allPersonalExpenses = (float)$allPersonalStmt->fetchColumn();
 
     $monthProfits = [];
-    $firstBillStmt = $db->query("SELECT DATE(MIN(created_at)) FROM bills");
-    $firstBillDate = $firstBillStmt->fetchColumn();
-    $monthCursor = new DateTime($today);
+    $firstActivityStmt = $db->query("
+        SELECT MIN(activity_date) FROM (
+            SELECT DATE(created_at) AS activity_date FROM bills
+            UNION ALL SELECT expense_date FROM expenses
+            UNION ALL SELECT expense_date FROM personal_expenses
+        ) activity_dates
+    ");
+    $firstActivityDate = $firstActivityStmt->fetchColumn();
+    $monthCursor = new DateTime($currentDate);
     $monthCursor->setDate((int)$monthCursor->format('Y'), (int)$monthCursor->format('m'), 1);
     $monthCursor->modify('-1 month');
 
     $latestMonthCursor = clone $monthCursor;
-    $firstMonthCursor = $firstBillDate ? new DateTime(substr((string)$firstBillDate, 0, 7) . '-01') : clone $monthCursor;
+    $firstMonthCursor = $firstActivityDate ? new DateTime(substr((string)$firstActivityDate, 0, 7) . '-01') : clone $monthCursor;
     $cumulativeProfit = 0.0;
 
     $monthList = [];
@@ -280,9 +287,13 @@ try {
         $monthFrom = $monthKey . '-01';
         $monthToExclusive = date('Y-m-01', strtotime($monthFrom . ' +1 month'));
 
-        $revStmt = $db->prepare("SELECT COALESCE(SUM(paid_amount),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?");
+        $revStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM payment_history WHERE paid_at >= ? AND paid_at < ?");
         $revStmt->execute([$monthFrom, $monthToExclusive]);
-        [$monthPaid, $monthBillPersonal] = $revStmt->fetch(PDO::FETCH_NUM);
+        $monthPaid = (float)$revStmt->fetchColumn();
+
+        $billPersonalStmt = $db->prepare("SELECT COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?");
+        $billPersonalStmt->execute([$monthFrom, $monthToExclusive]);
+        $monthBillPersonal = (float)$billPersonalStmt->fetchColumn();
 
         $expStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date >= ? AND expense_date < ?");
         $expStmt->execute([$monthFrom, $monthToExclusive]);
@@ -303,8 +314,8 @@ try {
     }
     $monthProfits = array_reverse($monthProfits);
 
-    $currentMonthFrom = date('Y-m-01');
-    $currentMonthTo = date('Y-m-d', strtotime('+1 day'));
+    $currentMonthFrom = date('Y-m-01', strtotime($currentDate));
+    $currentMonthTo = date('Y-m-d', strtotime($currentDate . ' +1 day'));
     $receivedStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM payment_history WHERE paid_at >= ? AND paid_at < ?');
     $receivedStmt->execute([$currentMonthFrom, $currentMonthTo]);
     $currentMonthReceived = (float)$receivedStmt->fetchColumn();
