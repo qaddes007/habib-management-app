@@ -180,6 +180,13 @@ a:hover { color: var(--text-orange); }
 .stat-card .value { font-size: 1.25rem; font-weight: 700; color: var(--text-orange); margin-top: 2px; }
 .stat-card.green .value { color: var(--btn-green); }
 .stat-card.red .value { color: var(--btn-delete); }
+.stock-period-card h3 { margin: 0 0 12px; color: var(--text-orange); }
+.stock-period-card strong {
+  display: block;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 1rem;
+}
 
 /* Layout */
 .container {

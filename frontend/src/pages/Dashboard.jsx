@@ -33,7 +33,6 @@ export default function Dashboard({ toast }) {
   const today = new Date().toISOString().slice(0, 10)
   const [dateFrom, setDateFrom] = useState(today)
   const [dateTo, setDateTo] = useState(today)
-  const [selectedProfitMonth, setSelectedProfitMonth] = useState('')
   const cacheKey = `habib-dashboard:${window.appSecurity?.apiBaseUrl || '/api'}:${period}:${dateFrom}:${dateTo}`
   const [snapshot, setSnapshot] = useState(() => {
     try {
@@ -87,9 +86,7 @@ export default function Dashboard({ toast }) {
   const data = snapshot?.data
   const r = data?.revenue || {}
   const monthProfits = data?.month_profits || []
-  const selectedMonthProfit = monthProfits.find(item => item.month === selectedProfitMonth)?.profit
-    ?? monthProfits[0]?.profit
-    ?? 0
+  const cumulativePreviousProfit = monthProfits[0]?.profit ?? 0
 
   useEffect(() => {
     if (!expenseModal) return
@@ -124,18 +121,11 @@ export default function Dashboard({ toast }) {
 
         <div className="stat-card">
           <div className="label">Previous Profit</div>
-          {monthProfits.length > 0 ? (
-            <select value={selectedProfitMonth || monthProfits[0]?.month || ''}
-              onChange={e => setSelectedProfitMonth(e.target.value)}
-              style={{ width: '100%', marginBottom: 4 }}>
-              {monthProfits.map(item => <option key={item.month} value={item.month}>{item.label}</option>)}
-            </select>
-          ) : null}
-          <div className="value">{data ? fmt(selectedMonthProfit) : '—'}</div>
+          <div className="value">{data ? fmt(cumulativePreviousProfit) : '—'}</div>
         </div>
 
         <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
-        <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(selectedMonthProfit) || 0) + (Number(data.all_time_paid) || 0)) : '—'}</div></div>
+        <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
         <div className="stat-card red"><div className="label">Sale - Unpaid</div><div className="value">{data ? fmt(r.total_remaining) : '—'}</div></div>
 
         <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>

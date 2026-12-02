@@ -296,6 +296,12 @@ try {
     }
     $monthProfits = array_reverse($monthProfits);
 
+    $currentMonthFrom = date('Y-m-01');
+    $currentMonthTo = date('Y-m-d', strtotime('+1 day'));
+    $receivedStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM payment_history WHERE paid_at >= ? AND paid_at < ?');
+    $receivedStmt->execute([$currentMonthFrom, $currentMonthTo]);
+    $currentMonthReceived = (float)$receivedStmt->fetchColumn();
+
     jsonResponse([
         'success' => true,
         'period' => $period,
@@ -314,6 +320,7 @@ try {
         'all_time_paid' => (float)$allPaid,
         'all_time_remaining' => (float)$allRemaining,
         'month_profits' => $monthProfits,
+        'current_month_received' => $currentMonthReceived,
         'stock' => $stock,
         'recent_bills' => $recentBills,
     ]);

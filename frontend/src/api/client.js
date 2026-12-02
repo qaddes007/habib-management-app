@@ -1286,6 +1286,7 @@ export const api = {
 
   // Stock
   listStock: () => request('/stock.php?action=list'),
+  listStockHistory: () => request('/stock.php?action=history'),
   saveStock: (body) => request('/stock.php?action=update', { method: 'POST', body: JSON.stringify(body) }),
   adjustStock: (body) => request('/stock.php?action=adjust', { method: 'POST', body: JSON.stringify(body) }),
   deleteStock: (id) => request(`/stock.php?id=${id}`, { method: 'DELETE' }),

@@ -17,6 +17,7 @@ const emptyForm = {
 export default function Stock({ toast }) {
   const [tab, setTab] = useState('stock')
   const [rows, setRows] = useState([])
+  const [stockHistory, setStockHistory] = useState([])
   const [usagePeriod, setUsagePeriod] = useState('all')
   const [report, setReport] = useState(null)
   const [form, setForm] = useState(emptyForm)
@@ -40,16 +41,23 @@ export default function Stock({ toast }) {
       })
       .catch(e => toast(e.message, true))
   }, [usagePeriod])
+  
+  const loadStockHistory = useCallback(() => {
+    api.listStockHistory()
+      .then(d => setStockHistory(d.data || []))
+      .catch(e => toast(e.message, true))
+  }, [toast])
 
-  useEffect(() => { loadStock() }, [loadStock])
+  useEffect(() => { loadStock(); loadStockHistory() }, [loadStock, loadStockHistory])
   useAutoRefresh(loadStock)
 
   useEffect(() => {
+    if (tab === 'history') loadStockHistory()
     if (tab === 'usage') {
       loadStock()
       loadUsage(usagePeriod)
     }
-  }, [tab, usagePeriod])
+  }, [tab, usagePeriod, loadStock, loadStockHistory, loadUsage])
 
   const saveStock = async () => {
     const qty = parseFloat(form.quantity) || 0
@@ -69,6 +77,7 @@ export default function Stock({ toast }) {
       setForm(emptyForm)
       setEditingStockId(null)
       loadStock()
+      loadStockHistory()
     } catch (e) { toast(e.message, true) }
   }
 
@@ -241,6 +250,39 @@ export default function Stock({ toast }) {
     totals.area += Number(row.area) || 0
     return totals
   }, { pcs: 0, area: 0 })
+  const periodStart = report?.from || '2000-01-01'
+  const periodEnd = report?.to || new Date().toISOString().slice(0, 10)
+  const stockSnapshots = filteredStock.reduce((totals, stock) => {
+    const stockLogs = stockHistory.filter(log => Number(log.stock_id) === Number(stock.id))
+    const movementInPeriod = stockLogs
+      .filter(log => String(log.created_at || '').slice(0, 10) >= periodStart && String(log.created_at || '').slice(0, 10) <= periodEnd)
+      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0)
+    const movementsAfterPeriod = stockLogs
+      .filter(log => String(log.created_at || '').slice(0, 10) > periodEnd)
+      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0)
+    const endSheets = Math.max(0, (Number(stock.quantity) || 0) - movementsAfterPeriod)
+    const openingSheets = Math.max(0, endSheets - movementInPeriod)
+    const usedSheets = Math.max(0, -stockLogs
+      .filter(log => Number(log.bill_id) > 0 && String(log.created_at || '').slice(0, 10) >= periodStart && String(log.created_at || '').slice(0, 10) <= periodEnd)
+      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0))
+    const sheetArea = SHEET_AREAS[stock.sheet_size] || 32
+    const kgPerSheet = Number(stock.kg_per_sheet) || 0
+    totals.openingSheets += openingSheets
+    totals.openingArea += openingSheets * sheetArea
+    totals.openingKg += openingSheets * kgPerSheet
+    totals.usedSheets += usedSheets
+    totals.usedArea += usedSheets * sheetArea
+    totals.usedKg += usedSheets * kgPerSheet
+    totals.currentSheets += Number(stock.quantity) || 0
+    totals.currentArea += (Number(stock.quantity) || 0) * sheetArea
+    totals.currentKg += (Number(stock.quantity) || 0) * kgPerSheet
+    return totals
+  }, { openingSheets: 0, openingArea: 0, openingKg: 0, usedSheets: 0, usedArea: 0, usedKg: 0, currentSheets: 0, currentArea: 0, currentKg: 0 })
+  const stockHistoryRows = stockHistory.filter(log =>
+    String(log.reason || '').startsWith('Stock add') && Number(log.change_qty) > 0 &&
+    (!filterMat || log.material === filterMat) &&
+    (!filterGauge || matchGauge(log.gauge, filterGauge))
+  )
 
   const shareStockWA = () => {
     const list = filtered.length ? filtered : rows
@@ -317,9 +359,21 @@ export default function Stock({ toast }) {
           className="btn"
           style={{
             flex: 1, padding: '14px', fontSize: '1rem',
-            background: tab === 'usage' ? '#3b82f6' : '#2c3347',
-            color: tab === 'usage' ? '#fff' : '#e8ecf4',
-            border: '1px solid #3d4660',
+            background: tab === 'history' ? '#dbeafe' : '#f1f5f9',
+            color: '#1e3a8a',
+            border: '1px solid #bfdbfe',
+          }}
+          onClick={() => setTab('history')}
+        >
+          STOCK HISTORY
+        </button>
+        <button
+          className="btn"
+          style={{
+            flex: 1, padding: '14px', fontSize: '1rem',
+            background: tab === 'usage' ? '#bfdbfe' : '#eff6ff',
+            color: '#1e40af',
+            border: '1px solid #bfdbfe',
           }}
           onClick={() => setTab('usage')}
         >
@@ -453,6 +507,38 @@ export default function Stock({ toast }) {
         </>
       )}
 
+      {tab === 'history' && (
+        <div className="card print-statement">
+          <div className="card-header"><h3>Stock Entry History</h3></div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date &amp; Time</th><th>Material</th><th>Gauge</th><th>Size</th><th>Sheets Added</th><th>Weight</th><th>Area</th></tr>
+              </thead>
+              <tbody>
+                {stockHistoryRows.length === 0 && <tr><td colSpan={7} className="empty-state">No stock additions recorded</td></tr>}
+                {stockHistoryRows.map(entry => {
+                  const sheets = Number(entry.change_qty) || 0
+                  const kgPerSheet = Number(entry.kg_per_sheet) || 0
+                  const sheetArea = Number(entry.sheet_area) || SHEET_AREAS[entry.sheet_size] || 32
+                  return (
+                    <tr key={entry.id}>
+                      <td>{entry.created_at ? new Date(String(entry.created_at).replace(' ', 'T')).toLocaleString('en-PK') : '—'}</td>
+                      <td>{entry.material || '—'}</td>
+                      <td>{entry.gauge || '—'}</td>
+                      <td>{entry.sheet_size || '—'}</td>
+                      <td>{fmtNum(sheets)}</td>
+                      <td>{fmtNum(sheets * kgPerSheet)} Kg</td>
+                      <td>{fmtNum(sheets * sheetArea)} Sq Ft</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {tab === 'usage' && (
         <>
           <div className="card mb-2 no-print">
@@ -474,22 +560,24 @@ export default function Stock({ toast }) {
             </div>
           </div>
 
-          <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16, padding: 12 }}>
-            <div className="stat-card">
-              <div className="label">TOTAL USED</div>
-              <div className="value" style={{ color: '#2563eb' }}>{fmtNum(totalUsedSqft)} Sq Ft</div>
+          <div className="grid-3 stock-period-summary" style={{ marginBottom: 16 }}>
+            <div className="card stock-period-card">
+              <h3>Starting Stock</h3>
+              <strong>{fmtNum(stockSnapshots.openingKg)} Kg</strong>
+              <strong>{fmtNum(stockSnapshots.openingArea)} Sq Ft</strong>
+              <strong>{fmtNum(stockSnapshots.openingSheets)} Sheets</strong>
             </div>
-            <div className="stat-card green">
-              <div className="label">CURRENT STOCK</div>
-              <div className="value">{fmtNum(currentStockSheets)} sheets</div>
+            <div className="card stock-period-card">
+              <h3>Stock Used</h3>
+              <strong>{fmtNum(stockSnapshots.usedKg)} Kg</strong>
+              <strong>{fmtNum(stockSnapshots.usedArea)} Sq Ft</strong>
+              <strong>{fmtNum(stockSnapshots.usedSheets)} Sheets</strong>
             </div>
-            <div className="stat-card">
-              <div className="label">STOCK KG</div>
-              <div className="value" style={{ color: '#7c3aed' }}>{fmtNum(currentStockKg)} Kg</div>
-            </div>
-            <div className="stat-card">
-              <div className="label">EST. KG USED</div>
-              <div className="value" style={{ color: '#ea580c' }}>{fmtNum(estKgUsed)} Kg</div>
+            <div className="card stock-period-card">
+              <h3>Current Stock</h3>
+              <strong>{fmtNum(stockSnapshots.currentKg)} Kg</strong>
+              <strong>{fmtNum(stockSnapshots.currentArea)} Sq Ft</strong>
+              <strong>{fmtNum(stockSnapshots.currentSheets)} Sheets</strong>
             </div>
           </div>
 

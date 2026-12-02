@@ -11,6 +11,11 @@ set_exception_handler(function($e) {
 });
 
 $db = getDB();
+try { $db->exec("ALTER TABLE stock_log ADD COLUMN material VARCHAR(100) NULL"); } catch (Exception $e) {}
+try { $db->exec("ALTER TABLE stock_log ADD COLUMN gauge VARCHAR(50) NULL"); } catch (Exception $e) {}
+try { $db->exec("ALTER TABLE stock_log ADD COLUMN sheet_size VARCHAR(20) NULL"); } catch (Exception $e) {}
+try { $db->exec("ALTER TABLE stock_log ADD COLUMN kg_per_sheet DECIMAL(10,2) NULL"); } catch (Exception $e) {}
+try { $db->exec("ALTER TABLE stock_log ADD COLUMN sheet_area DECIMAL(10,2) NULL"); } catch (Exception $e) {}
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
 
@@ -21,6 +26,20 @@ try {
                 $stmt = $db->query('SELECT * FROM sheet_stock ORDER BY material, gauge, sheet_size');
                 $rows = $stmt->fetchAll();
                 jsonResponse(['success' => true, 'data' => $rows]);
+            }
+            if ($action === 'history') {
+                $stmt = $db->query("SELECT sl.id, sl.stock_id, sl.bill_id, sl.change_qty, sl.reason, sl.created_at,
+                        COALESCE(NULLIF(sl.material,''), ss.material) AS material,
+                        COALESCE(NULLIF(sl.gauge,''), ss.gauge) AS gauge,
+                        COALESCE(NULLIF(sl.sheet_size,''), ss.sheet_size) AS sheet_size,
+                        COALESCE(sl.kg_per_sheet, ss.kg_per_sheet, 0) AS kg_per_sheet,
+                        COALESCE(sl.sheet_area,
+                            CAST(SUBSTRING_INDEX(COALESCE(NULLIF(sl.sheet_size,''), ss.sheet_size), 'x', 1) AS DECIMAL(10,2)) *
+                            CAST(SUBSTRING_INDEX(COALESCE(NULLIF(sl.sheet_size,''), ss.sheet_size), 'x', -1) AS DECIMAL(10,2))) AS sheet_area
+                    FROM stock_log sl
+                    LEFT JOIN sheet_stock ss ON ss.id=sl.stock_id
+                    ORDER BY sl.created_at DESC, sl.id DESC");
+                jsonResponse(['success' => true, 'data' => $stmt->fetchAll()]);
             }
             if ($action === 'summary') {
                 // Usage summary from bills
@@ -63,6 +82,10 @@ try {
                 $size = trim($input['sheet_size'] ?? '4x8');
                 $qty = (float)($input['quantity'] ?? 0);
                 $kg = (float)($input['kg_per_sheet'] ?? 0);
+                $sheetArea = 0.0;
+                if (preg_match('/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i', $size, $sizeMatches)) {
+                    $sheetArea = (float)$sizeMatches[1] * (float)$sizeMatches[2];
+                }
                 $notes = $input['notes'] ?? '';
 
                 if (!$mat || !$gauge) jsonResponse(['error' => 'Material and gauge required'], 400);
@@ -98,15 +121,15 @@ try {
                             $db->prepare('UPDATE sheet_stock SET quantity=?, notes=? WHERE id=?')
                                ->execute([$newQty, $notes, $exist['id']]);
                         }
-                        $db->prepare('INSERT INTO stock_log (stock_id, bill_id, change_qty, reason, offline_mutation_id) VALUES (?,?,?,?,?)')
-                           ->execute([$exist['id'], null, $qty, 'Stock add', $mutationId]);
+                                $db->prepare('INSERT INTO stock_log (stock_id, bill_id, change_qty, reason, offline_mutation_id, material, gauge, sheet_size, kg_per_sheet, sheet_area) VALUES (?,?,?,?,?,?,?,?,?,?)')
+                                    ->execute([$exist['id'], null, $qty, 'Stock add', $mutationId, $mat, $gauge, $size, $kg, $sheetArea]);
                         $id = (int)$exist['id'];
                     } else {
                         $db->prepare('INSERT INTO sheet_stock (material, gauge, sheet_size, quantity, kg_per_sheet, notes) VALUES (?,?,?,?,?,?)')
                            ->execute([$mat, $gauge, $size, $qty, $kg, $notes]);
                         $id = (int)$db->lastInsertId();
-                        $db->prepare('INSERT INTO stock_log (stock_id, bill_id, change_qty, reason, offline_mutation_id) VALUES (?,?,?,?,?)')
-                           ->execute([$id, null, $qty, 'Stock add (new)', $mutationId]);
+                                $db->prepare('INSERT INTO stock_log (stock_id, bill_id, change_qty, reason, offline_mutation_id, material, gauge, sheet_size, kg_per_sheet, sheet_area) VALUES (?,?,?,?,?,?,?,?,?,?)')
+                                    ->execute([$id, null, $qty, 'Stock add (new)', $mutationId, $mat, $gauge, $size, $kg, $sheetArea]);
                     }
                 }
                 bumpDataChangeToken($db);

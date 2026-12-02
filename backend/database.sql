@@ -162,6 +162,11 @@ CREATE TABLE IF NOT EXISTS stock_log (
     bill_id INT NULL,
     change_qty DECIMAL(10,2) NOT NULL,       -- negative = consumed, positive = added/refund
     reason VARCHAR(255),
+    material VARCHAR(100) NULL,
+    gauge VARCHAR(50) NULL,
+    sheet_size VARCHAR(20) NULL,
+    kg_per_sheet DECIMAL(10,2) NULL,
+    sheet_area DECIMAL(10,2) NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
