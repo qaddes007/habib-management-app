@@ -461,7 +461,7 @@ function calculatePendingBill(operation, existingBill = null) {
     net_total: net,
     paid_amount: totalPaid,
     remaining_balance: Math.max(0, net - totalPaid),
-    payment_status: totalPaid >= net ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID',
+    payment_status: totalPaid >= net ? 'PAID' : 'UNPAID',
     notes: payload.notes || '',
     frames,
     frame_count: frames.length,
@@ -652,7 +652,7 @@ function addQueuedChanges(url, response) {
           ...updated,
           paid_amount: paid,
           remaining_balance: remaining,
-          payment_status: remaining === 0 ? 'PAID' : 'PARTIAL',
+          payment_status: remaining === 0 ? 'PAID' : 'UNPAID',
           payment_history: [
             ...(updated.payment_history || []),
             ...payments.map(item => ({
@@ -1020,7 +1020,7 @@ function addQueuedChanges(url, response) {
       if (recentBill) {
         recentBill.paid_amount = (Number(recentBill.paid_amount) || 0) + amount;
         recentBill.remaining_balance = Math.max(0, (Number(recentBill.remaining_balance) || 0) - applied);
-        recentBill.payment_status = recentBill.remaining_balance === 0 ? 'PAID' : 'PARTIAL';
+        recentBill.payment_status = recentBill.remaining_balance === 0 ? 'PAID' : 'UNPAID';
         recentBill.pending_changes = true;
       }
     }

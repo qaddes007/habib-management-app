@@ -22,7 +22,6 @@ function getPeriodDates(period) {
 }
 
 function StatusBadge({ status }) {
-  // PARTIAL shown as UNPAID (red); PAID green
   const display = status === 'PAID' ? 'PAID' : 'UNPAID'
   const cls = status === 'PAID' ? 'badge-paid' : 'badge-unpaid'
   return <span className={`badge ${cls}`}>{display}</span>
@@ -142,14 +141,14 @@ export default function Dashboard({ toast }) {
         </div>
       )}
       <div className="stats-bar">
-        <div className="stat-card"><div className="label">Bills</div><div className="value">{data ? r.bill_count ?? 0 : '—'}</div></div>
+        <div className="stat-card"><div className="label">Bills</div><div className="value">{data ? data.all_time_bill_count ?? 0 : '—'}</div></div>
 
         <div className="stat-card">
           <div className="label">Previous Profit</div>
           <div className="value">{data ? fmt(cumulativePreviousProfit) : '—'}</div>
         </div>
 
-        <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
+        <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(data.all_time_paid) : '—'}</div></div>
         <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
         <button type="button" className="stat-card red" onClick={() => setUnpaidModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: 0 }}>
           <div className="label">Sale - Unpaid</div>
@@ -158,10 +157,10 @@ export default function Dashboard({ toast }) {
 
         <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>
           <div className="label">Expenses</div>
-          <div className="value">{data ? fmt((Number(data.business_expenses) || 0) + (Number(data.personal_expenses) || 0)) : '—'}</div>
+          <div className="value">{data ? fmt(data.all_time_expenses) : '—'}</div>
         </button>
 
-        <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{data ? fmt(data.profit) : '—'}</div></div>
+        <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{data ? fmt(data.all_time_profit) : '—'}</div></div>
       </div>
 
       {expenseModal && (

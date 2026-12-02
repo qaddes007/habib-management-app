@@ -241,15 +241,22 @@ try {
 
     $stock = $db->query('SELECT * FROM sheet_stock ORDER BY material, gauge, sheet_size')->fetchAll();
 
-    $stmt = $db->prepare("SELECT id, sr_no, client_name, net_total, paid_amount, remaining_balance, payment_status, created_at 
+    $stmt = $db->prepare("SELECT id, sr_no, client_name, net_total, paid_amount, remaining_balance,
+                          CASE WHEN remaining_balance <= 0 THEN 'PAID' ELSE 'UNPAID' END AS payment_status, created_at
                           FROM bills WHERE DATE(created_at) BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 50");
     $stmt->execute([$from, $to]);
     $recentBills = $stmt->fetchAll();
 
     $allTimeTo = date('Y-m-d', strtotime($today . ' +1 day'));
-    $allStmt = $db->prepare("SELECT COALESCE(SUM(grand_total),0), COALESCE(SUM(paid_amount),0), COALESCE(SUM(remaining_balance),0) FROM bills WHERE DATE(created_at) < ?");
+    $allStmt = $db->prepare("SELECT COUNT(*), COALESCE(SUM(grand_total),0), COALESCE(SUM(paid_amount),0), COALESCE(SUM(remaining_balance),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) < ?");
     $allStmt->execute([$allTimeTo]);
-    [$allGrand, $allPaid, $allRemaining] = $allStmt->fetch(PDO::FETCH_NUM);
+    [$allBillCount, $allGrand, $allPaid, $allRemaining, $allBillPersonal] = $allStmt->fetch(PDO::FETCH_NUM);
+    $allBusinessStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date <= ?');
+    $allBusinessStmt->execute([$today]);
+    $allBusinessExpenses = (float)$allBusinessStmt->fetchColumn();
+    $allPersonalStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date <= ?');
+    $allPersonalStmt->execute([$today]);
+    $allPersonalExpenses = (float)$allPersonalStmt->fetchColumn();
 
     $monthProfits = [];
     $firstBillStmt = $db->query("SELECT DATE(MIN(created_at)) FROM bills");
@@ -319,6 +326,9 @@ try {
         'all_time_grand' => (float)$allGrand,
         'all_time_paid' => (float)$allPaid,
         'all_time_remaining' => (float)$allRemaining,
+        'all_time_bill_count' => (int)$allBillCount,
+        'all_time_expenses' => $allBusinessExpenses + $allPersonalExpenses,
+        'all_time_profit' => (float)$allPaid - (float)$allBillPersonal - $allBusinessExpenses - $allPersonalExpenses,
         'month_profits' => $monthProfits,
         'current_month_received' => $currentMonthReceived,
         'stock' => $stock,
