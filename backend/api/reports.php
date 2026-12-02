@@ -21,11 +21,20 @@ try {
 $period = $_GET['period'] ?? 'all';
 
 $today = date('Y-m-d');
+if (!empty($_GET['from']) && !empty($_GET['to'])) {
+    $period = 'range';
+}
 // always include tomorrow buffer so TZ never hides today's bills
 $to = date('Y-m-d', strtotime('+1 day'));
 
+// Explicit date range from Dashboard
+if ($period === 'range') {
+    $from = $_GET['from'];
+    $lastDay = $_GET['to'];
+    $to = date('Y-m-d', strtotime($lastDay . ' +1 day'));
+    $today = $lastDay;
 // Specific calendar month: period=2026-03
-if (preg_match('/^\d{4}-\d{2}$/', $period)) {
+} elseif (preg_match('/^\d{4}-\d{2}$/', $period)) {
     $from = $period . '-01';
     $lastDay = date('Y-m-t', strtotime($from));
     $to = date('Y-m-d', strtotime($lastDay . ' +1 day'));
@@ -237,6 +246,40 @@ try {
     $stmt->execute([$from, $to]);
     $recentBills = $stmt->fetchAll();
 
+    $allTimeTo = date('Y-m-d', strtotime($today . ' +1 day'));
+    $allStmt = $db->prepare("SELECT COALESCE(SUM(grand_total),0), COALESCE(SUM(paid_amount),0), COALESCE(SUM(remaining_balance),0) FROM bills WHERE DATE(created_at) < ?");
+    $allStmt->execute([$allTimeTo]);
+    [$allGrand, $allPaid, $allRemaining] = $allStmt->fetch(PDO::FETCH_NUM);
+
+    $monthProfits = [];
+    $monthCursor = new DateTime($today);
+    $monthCursor->setDate((int)$monthCursor->format('Y'), (int)$monthCursor->format('m'), 1);
+    $monthCursor->modify('-1 month');
+    for ($i = 0; $i < 12; $i++) {
+        $monthFrom = $monthCursor->format('Y-m-01');
+        $monthEndCursor = clone $monthCursor;
+        $monthToExclusive = $monthEndCursor->modify('+1 month')->format('Y-m-01');
+
+        $revStmt = $db->prepare("SELECT COALESCE(SUM(paid_amount),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?");
+        $revStmt->execute([$monthFrom, $monthToExclusive]);
+        [$monthPaid, $monthBillPersonal] = $revStmt->fetch(PDO::FETCH_NUM);
+
+        $expStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date >= ? AND expense_date < ?");
+        $expStmt->execute([$monthFrom, $monthToExclusive]);
+        $monthBusiness = (float)$expStmt->fetchColumn();
+
+        $personalStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date >= ? AND expense_date < ?");
+        $personalStmt->execute([$monthFrom, $monthToExclusive]);
+        $monthPersonal = (float)$personalStmt->fetchColumn();
+
+        $monthProfits[] = [
+            'month' => date('Y-m', strtotime($monthFrom)),
+            'label' => date('F Y', strtotime($monthFrom)),
+            'profit' => (float)$monthPaid - (float)$monthBillPersonal - $monthPersonal - $monthBusiness,
+        ];
+        $monthCursor->modify('-1 month');
+    }
+
     jsonResponse([
         'success' => true,
         'period' => $period,
@@ -251,6 +294,10 @@ try {
         'by_client' => $byClient,
         'material_usage' => $materialUsage,
         'usage_detail' => $usageDetail,
+        'all_time_grand' => (float)$allGrand,
+        'all_time_paid' => (float)$allPaid,
+        'all_time_remaining' => (float)$allRemaining,
+        'month_profits' => $monthProfits,
         'stock' => $stock,
         'recent_bills' => $recentBills,
     ]);

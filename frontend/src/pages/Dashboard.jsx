@@ -5,19 +5,6 @@ import { useAutoRefresh } from '../hooks/useLiveSync'
 
 const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utilities', 'Transport', 'Salaries', 'Others']
 
-function availableMonths() {
-  const now = new Date()
-  const out = []
-  for (let i = 0; i < 24; i++) {
-    const date = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    out.push({
-      value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
-      label: date.toLocaleString('en', { month: 'long', year: 'numeric' }),
-    })
-  }
-  return out
-}
-
 function getPeriodDates(period) {
   const now = new Date()
   const to = now.toISOString().slice(0, 10)
@@ -42,8 +29,12 @@ function StatusBadge({ status }) {
 }
 
 export default function Dashboard({ toast }) {
-  const [period, setPeriod] = useState('daily')
-  const cacheKey = `habib-dashboard:${window.appSecurity?.apiBaseUrl || '/api'}:${period}`
+  const [period, setPeriod] = useState('range')
+  const today = new Date().toISOString().slice(0, 10)
+  const [dateFrom, setDateFrom] = useState(today)
+  const [dateTo, setDateTo] = useState(today)
+  const [selectedProfitMonth, setSelectedProfitMonth] = useState('')
+  const cacheKey = `habib-dashboard:${window.appSecurity?.apiBaseUrl || '/api'}:${period}:${dateFrom}:${dateTo}`
   const [snapshot, setSnapshot] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(cacheKey) || 'null')
@@ -57,14 +48,6 @@ export default function Dashboard({ toast }) {
   const [expenseCategory, setExpenseCategory] = useState('All')
   const [expenseRows, setExpenseRows] = useState([])
   const [expenseTotal, setExpenseTotal] = useState(0)
-  const [allSnapshot, setAllSnapshot] = useState(null)
-  const previousMonth = (() => {
-    const date = new Date()
-    date.setMonth(date.getMonth() - 1)
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-  })()
-  const [selectedProfitMonth, setSelectedProfitMonth] = useState(previousMonth)
-  const [monthProfit, setMonthProfit] = useState(null)
   const requestId = useRef(0)
 
   const load = useCallback(async () => {
@@ -72,7 +55,7 @@ export default function Dashboard({ toast }) {
     setError('')
     setLoading(true)
     try {
-      const result = await api.report(period)
+      const result = await api.report(period, dateFrom, dateTo)
       if (currentRequest !== requestId.current) return
       if (!isApiOnline()) {
         setSnapshot(previous => previous || { data: result, savedAt: null })
@@ -88,15 +71,7 @@ export default function Dashboard({ toast }) {
     } finally {
       if (currentRequest === requestId.current) setLoading(false)
     }
-  }, [cacheKey, period, toast])
-
-  useEffect(() => {
-    api.report('all').then(d => setAllSnapshot(d)).catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    api.report(selectedProfitMonth).then(d => setMonthProfit(d)).catch(() => setMonthProfit(null))
-  }, [selectedProfitMonth])
+  }, [cacheKey, period, dateFrom, dateTo, toast])
 
   useEffect(() => {
     try {
@@ -111,18 +86,20 @@ export default function Dashboard({ toast }) {
 
   const data = snapshot?.data
   const r = data?.revenue || {}
-  const allRevenue = allSnapshot?.revenue || {}
+  const monthProfits = data?.month_profits || []
+  const selectedMonthProfit = monthProfits.find(item => item.month === selectedProfitMonth)?.profit
+    ?? monthProfits[0]?.profit
+    ?? 0
 
   useEffect(() => {
     if (!expenseModal) return
-    const { from, to } = getPeriodDates(period)
-    api.listExpenses('all', from, to, expenseCategory)
+    api.listExpenses('all', dateFrom, dateTo, expenseCategory)
       .then(d => {
         setExpenseRows(d.data || [])
         setExpenseTotal(d.total || 0)
       })
       .catch(e => toast(e.message, true))
-  }, [expenseModal, expenseCategory, period, toast])
+  }, [expenseModal, expenseCategory, dateFrom, dateTo, toast])
 
   return (
     <>
@@ -143,44 +120,30 @@ export default function Dashboard({ toast }) {
         </div>
       )}
       <div className="stats-bar">
+        <div className="stat-card"><div className="label">Bills</div><div className="value">{data ? r.bill_count ?? 0 : '—'}</div></div>
+
         <div className="stat-card">
-          <div className="label">Bills</div>
-          <div className="value">{data ? r.bill_count ?? 0 : '—'}</div>
-        </div>
-        <div className="stat-card" style={{ position: 'relative' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
-            <div className="label">Month Profit</div>
-            <select
-              value={selectedProfitMonth}
+          <div className="label">Previous Month Profit</div>
+          {monthProfits.length > 0 ? (
+            <select value={selectedProfitMonth || monthProfits[0]?.month || ''}
               onChange={e => setSelectedProfitMonth(e.target.value)}
-              title="Select month"
-              style={{ maxWidth: 118, fontSize: '0.72rem', background: 'var(--entry-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 5px', color: 'var(--text)' }}
-            >
-              {availableMonths().map(month => <option key={month.value} value={month.value}>{month.label}</option>)}
+              style={{ width: '100%', marginBottom: 4 }}>
+              {monthProfits.map(item => <option key={item.month} value={item.month}>{item.label}</option>)}
             </select>
-          </div>
-          <div className="value">{monthProfit ? fmt(monthProfit.profit) : '—'}</div>
+          ) : null}
+          <div className="value">{data ? fmt(selectedMonthProfit) : '—'}</div>
         </div>
-        <div className="stat-card green">
-          <div className="label">Sale-Paid</div>
-          <div className="value">{allSnapshot ? fmt(allRevenue.total_paid) : '—'}</div>
-        </div>
-        <div className="stat-card green">
-          <div className="label">Grand Total</div>
-          <div className="value">{allSnapshot ? fmt(allSnapshot.profit) : '—'}</div>
-        </div>
-        <div className="stat-card red">
-          <div className="label">Sale-Unpaid</div>
-          <div className="value">{allSnapshot ? fmt(allRevenue.total_remaining) : '—'}</div>
-        </div>
+
+        <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
+        <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt(data.all_time_grand) : '—'}</div></div>
+        <div className="stat-card red"><div className="label">Sale - Unpaid</div><div className="value">{data ? fmt(r.total_remaining) : '—'}</div></div>
+
         <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>
           <div className="label">Expenses</div>
           <div className="value">{data ? fmt((Number(data.business_expenses) || 0) + (Number(data.personal_expenses) || 0)) : '—'}</div>
         </button>
-        <div className="stat-card green">
-          <div className="label">Last Profit</div>
-          <div className="value">{data ? fmt(data.profit) : '—'}</div>
-        </div>
+
+        <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{data ? fmt(data.profit) : '—'}</div></div>
       </div>
 
       {expenseModal && (
@@ -227,13 +190,14 @@ export default function Dashboard({ toast }) {
         <div className="page-title">
           <span>📊 Overview</span>
           <div className="btn-group">
-            {['daily', 'weekly', 'monthly'].map(p => (
-              <button key={p} className={`btn btn-ghost btn-sm period-button ${period === p ? 'active' : ''}`}
-                onClick={() => setPeriod(p)}>
-                {p.charAt(0).toUpperCase() + p.slice(1)}
-              </button>
-            ))}
-            <Link to="/new-bill" className="btn btn-primary">➕ New Bill</Link>
+            <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+              style={{ background: 'var(--entry-bg)', border: '1px solid var(--border)', color: 'var(--text)', padding: '7px 10px', borderRadius: 7 }} />
+            <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+              style={{ background: 'var(--entry-bg)', border: '1px solid var(--border)', color: 'var(--text)', padding: '7px 10px', borderRadius: 7 }} />
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+              setPeriod('range')
+              if (dateFrom > dateTo) { setDateTo(dateFrom) }
+            }}>Apply</button>
           </div>
         </div>
 

@@ -1297,7 +1297,12 @@ export const api = {
   updateExpense: (type, body) => request(`/expenses.php?type=${type}&action=update`, { method: 'POST', body: JSON.stringify(body) }),
 
   // Reports
-  report: (period) => request(`/reports.php?period=${period}`),
+  report: (period, from = '', to = '') => {
+    const params = new URLSearchParams({ period })
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    return request(`/reports.php?${params}`)
+  },
 };
 
 /** Business WhatsApp number (digits only, with country code e.g. 923037888350). Empty = open Business app to pick chat. */
