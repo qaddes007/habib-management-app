@@ -58,6 +58,8 @@ try {
                 if (in_array($status, ['PAID', 'PARTIAL', 'UNPAID'])) {
                     $where[] = 'payment_status = ?';
                     $params[] = $status;
+                } elseif ($status === 'DUE') {
+                    $where[] = 'remaining_balance > 0';
                 }
                 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 

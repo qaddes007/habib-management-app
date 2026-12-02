@@ -47,6 +47,9 @@ export default function Dashboard({ toast }) {
   const [expenseCategory, setExpenseCategory] = useState('All')
   const [expenseRows, setExpenseRows] = useState([])
   const [expenseTotal, setExpenseTotal] = useState(0)
+  const [unpaidModal, setUnpaidModal] = useState(false)
+  const [unpaidBills, setUnpaidBills] = useState([])
+  const [unpaidLoading, setUnpaidLoading] = useState(false)
   const requestId = useRef(0)
 
   const load = useCallback(async () => {
@@ -98,6 +101,28 @@ export default function Dashboard({ toast }) {
       .catch(e => toast(e.message, true))
   }, [expenseModal, expenseCategory, dateFrom, dateTo, toast])
 
+  useEffect(() => {
+    if (!unpaidModal) return
+    let active = true
+    setUnpaidLoading(true)
+    const fetchPages = async () => {
+      const allBills = []
+      let page = 1
+      let total = 0
+      do {
+        const result = await api.listBills({ status: 'DUE', page, limit: 100 })
+        allBills.push(...(result.data || []))
+        total = Number(result.total) || 0
+        page += 1
+      } while (allBills.length < total)
+      if (active) setUnpaidBills(allBills)
+    }
+    fetchPages()
+      .catch(e => toast(e.message, true))
+      .finally(() => { if (active) setUnpaidLoading(false) })
+    return () => { active = false }
+  }, [unpaidModal, toast])
+
   return (
     <>
       {error && (
@@ -126,7 +151,10 @@ export default function Dashboard({ toast }) {
 
         <div className="stat-card green"><div className="label">Sale - Paid / Received</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
         <div className="stat-card"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
-        <div className="stat-card red"><div className="label">Sale - Unpaid</div><div className="value">{data ? fmt(r.total_remaining) : '—'}</div></div>
+        <button type="button" className="stat-card red" onClick={() => setUnpaidModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: 0 }}>
+          <div className="label">Sale - Unpaid</div>
+          <div className="value">{data ? fmt(data.all_time_remaining) : '—'}</div>
+        </button>
 
         <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>
           <div className="label">Expenses</div>
@@ -168,6 +196,44 @@ export default function Dashboard({ toast }) {
                   ))}
                   {expenseRows.length > 0 && (
                     <tr className="statement-total"><td colSpan={3}>TOTAL</td><td>{fmt(expenseTotal)}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {unpaidModal && (
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setUnpaidModal(false)}>
+          <div className="modal" style={{ width: 'min(900px, calc(100vw - 32px))', maxHeight: '82vh', overflow: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <h2 style={{ margin: 0 }}>Unpaid Bills</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setUnpaidModal(false)}>Close</button>
+            </div>
+            <div className="table-wrap" style={{ marginTop: 14 }}>
+              <table>
+                <thead><tr><th>Bill #</th><th>Client</th><th>Bill Total</th><th>Received</th><th>Remaining</th><th>Date</th><th></th></tr></thead>
+                <tbody>
+                  {unpaidLoading && <tr><td colSpan={7} className="loading">Loading…</td></tr>}
+                  {!unpaidLoading && unpaidBills.length === 0 && <tr><td colSpan={7} className="empty-state">No unpaid bills</td></tr>}
+                  {unpaidBills.map(bill => (
+                    <tr key={bill.id}>
+                      <td><strong>#{bill.sr_no}</strong></td>
+                      <td>{bill.client_name}</td>
+                      <td>{fmt(bill.net_total)}</td>
+                      <td>{fmt(bill.paid_amount)}</td>
+                      <td className="red">{fmt(bill.remaining_balance)}</td>
+                      <td>{String(bill.created_at || '').slice(0, 16)}</td>
+                      <td><Link to={`/bills/${bill.id}`} className="btn btn-blue btn-sm" onClick={() => setUnpaidModal(false)}>View</Link></td>
+                    </tr>
+                  ))}
+                  {!unpaidLoading && unpaidBills.length > 0 && (
+                    <tr className="statement-total">
+                      <td colSpan={4}>TOTAL DUE ({unpaidBills.length} bills)</td>
+                      <td>{fmt(unpaidBills.reduce((sum, bill) => sum + (Number(bill.remaining_balance) || 0), 0))}</td>
+                      <td colSpan={2}></td>
+                    </tr>
                   )}
                 </tbody>
               </table>

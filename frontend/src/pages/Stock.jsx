@@ -346,10 +346,10 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, padding: '14px', fontSize: '1rem',
-            background: tab === 'stock' ? '#22c55e' : '#2c3347',
-            color: tab === 'stock' ? '#fff' : '#e8ecf4',
-            border: '1px solid #3d4660',
+            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
+            background: tab === 'stock' ? '#fed7aa' : '#fff7ed',
+            color: '#9a3412',
+            border: '1px solid #fdba74',
           }}
           onClick={() => setTab('stock')}
         >
@@ -358,7 +358,7 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, padding: '14px', fontSize: '1rem',
+            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
             background: tab === 'history' ? '#dbeafe' : '#f1f5f9',
             color: '#1e3a8a',
             border: '1px solid #bfdbfe',
@@ -370,7 +370,7 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, padding: '14px', fontSize: '1rem',
+            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
             background: tab === 'usage' ? '#bfdbfe' : '#eff6ff',
             color: '#1e40af',
             border: '1px solid #bfdbfe',
