@@ -5,6 +5,19 @@ import { useAutoRefresh } from '../hooks/useLiveSync'
 
 const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utilities', 'Transport', 'Salaries', 'Others']
 
+function availableMonths() {
+  const now = new Date()
+  const out = []
+  for (let i = 0; i < 24; i++) {
+    const date = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    out.push({
+      value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
+      label: date.toLocaleString('en', { month: 'long', year: 'numeric' }),
+    })
+  }
+  return out
+}
+
 function getPeriodDates(period) {
   const now = new Date()
   const to = now.toISOString().slice(0, 10)
@@ -44,6 +57,14 @@ export default function Dashboard({ toast }) {
   const [expenseCategory, setExpenseCategory] = useState('All')
   const [expenseRows, setExpenseRows] = useState([])
   const [expenseTotal, setExpenseTotal] = useState(0)
+  const [allSnapshot, setAllSnapshot] = useState(null)
+  const previousMonth = (() => {
+    const date = new Date()
+    date.setMonth(date.getMonth() - 1)
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+  })()
+  const [selectedProfitMonth, setSelectedProfitMonth] = useState(previousMonth)
+  const [monthProfit, setMonthProfit] = useState(null)
   const requestId = useRef(0)
 
   const load = useCallback(async () => {
@@ -70,6 +91,14 @@ export default function Dashboard({ toast }) {
   }, [cacheKey, period, toast])
 
   useEffect(() => {
+    api.report('all').then(d => setAllSnapshot(d)).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    api.report(selectedProfitMonth).then(d => setMonthProfit(d)).catch(() => setMonthProfit(null))
+  }, [selectedProfitMonth])
+
+  useEffect(() => {
     try {
       setSnapshot(JSON.parse(localStorage.getItem(cacheKey) || 'null'))
     } catch {
@@ -82,6 +111,7 @@ export default function Dashboard({ toast }) {
 
   const data = snapshot?.data
   const r = data?.revenue || {}
+  const allRevenue = allSnapshot?.revenue || {}
 
   useEffect(() => {
     if (!expenseModal) return
@@ -113,15 +143,44 @@ export default function Dashboard({ toast }) {
         </div>
       )}
       <div className="stats-bar">
-        <div className="stat-card"><div className="label">Bills</div><div className="value">{data ? r.bill_count ?? 0 : '—'}</div></div>
-        <div className="stat-card"><div className="label">Sale</div><div className="value">{data ? fmt(r.gross_total) : '—'}</div></div>
-        <div className="stat-card green"><div className="label">Paid</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
-        <div className="stat-card red"><div className="label">Unpaid</div><div className="value">{data ? fmt(r.total_remaining) : '—'}</div></div>
+        <div className="stat-card">
+          <div className="label">Bills</div>
+          <div className="value">{data ? r.bill_count ?? 0 : '—'}</div>
+        </div>
+        <div className="stat-card" style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
+            <div className="label">Month Profit</div>
+            <select
+              value={selectedProfitMonth}
+              onChange={e => setSelectedProfitMonth(e.target.value)}
+              title="Select month"
+              style={{ maxWidth: 118, fontSize: '0.72rem', background: 'var(--entry-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 5px', color: 'var(--text)' }}
+            >
+              {availableMonths().map(month => <option key={month.value} value={month.value}>{month.label}</option>)}
+            </select>
+          </div>
+          <div className="value">{monthProfit ? fmt(monthProfit.profit) : '—'}</div>
+        </div>
+        <div className="stat-card green">
+          <div className="label">Sale-Paid</div>
+          <div className="value">{allSnapshot ? fmt(allRevenue.total_paid) : '—'}</div>
+        </div>
+        <div className="stat-card green">
+          <div className="label">Grand Total</div>
+          <div className="value">{allSnapshot ? fmt(allSnapshot.profit) : '—'}</div>
+        </div>
+        <div className="stat-card red">
+          <div className="label">Sale-Unpaid</div>
+          <div className="value">{allSnapshot ? fmt(allRevenue.total_remaining) : '—'}</div>
+        </div>
         <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>
           <div className="label">Expenses</div>
           <div className="value">{data ? fmt((Number(data.business_expenses) || 0) + (Number(data.personal_expenses) || 0)) : '—'}</div>
         </button>
-        <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{data ? fmt(data.profit) : '—'}</div></div>
+        <div className="stat-card green">
+          <div className="label">Last Profit</div>
+          <div className="value">{data ? fmt(data.profit) : '—'}</div>
+        </div>
       </div>
 
       {expenseModal && (
