@@ -34,6 +34,8 @@ try {
                 if ($category !== '' && strcasecmp($category, 'All') !== 0) {
                     if (strcasecmp($category, 'Others') === 0) {
                         $whereBusiness .= " AND category IN ('Others','Other')";
+                    } elseif (strcasecmp($category, 'Utility Bills') === 0) {
+                        $whereBusiness .= " AND category IN ('Utility Bills','Utilities')";
                     } else {
                         $whereBusiness .= ' AND category=?';
                         $paramsBusiness[] = $category;
@@ -60,6 +62,8 @@ try {
                     $column = $type === 'personal' ? "COALESCE(NULLIF(category,''),'Food')" : 'category';
                     if ($type === 'business' && strcasecmp($category, 'Others') === 0) {
                         $where .= " AND category IN ('Others','Other')";
+                    } elseif ($type === 'business' && strcasecmp($category, 'Utility Bills') === 0) {
+                        $where .= " AND category IN ('Utility Bills','Utilities')";
                     } else {
                         $where .= " AND $column=?";
                         $params[] = $category;

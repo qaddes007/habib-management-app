@@ -252,13 +252,26 @@ try {
     [$allGrand, $allPaid, $allRemaining] = $allStmt->fetch(PDO::FETCH_NUM);
 
     $monthProfits = [];
+    $firstBillStmt = $db->query("SELECT DATE(MIN(created_at)) FROM bills");
+    $firstBillDate = $firstBillStmt->fetchColumn();
     $monthCursor = new DateTime($today);
     $monthCursor->setDate((int)$monthCursor->format('Y'), (int)$monthCursor->format('m'), 1);
     $monthCursor->modify('-1 month');
-    for ($i = 0; $i < 12; $i++) {
-        $monthFrom = $monthCursor->format('Y-m-01');
-        $monthEndCursor = clone $monthCursor;
-        $monthToExclusive = $monthEndCursor->modify('+1 month')->format('Y-m-01');
+
+    $latestMonthCursor = clone $monthCursor;
+    $firstMonthCursor = $firstBillDate ? new DateTime(substr((string)$firstBillDate, 0, 7) . '-01') : clone $monthCursor;
+    $cumulativeProfit = 0.0;
+
+    $monthList = [];
+    $cursor = clone $firstMonthCursor;
+    while ($cursor <= $latestMonthCursor) {
+        $monthList[] = $cursor->format('Y-m');
+        $cursor->modify('+1 month');
+    }
+
+    foreach ($monthList as $monthKey) {
+        $monthFrom = $monthKey . '-01';
+        $monthToExclusive = date('Y-m-01', strtotime($monthFrom . ' +1 month'));
 
         $revStmt = $db->prepare("SELECT COALESCE(SUM(paid_amount),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?");
         $revStmt->execute([$monthFrom, $monthToExclusive]);
@@ -272,13 +285,16 @@ try {
         $personalStmt->execute([$monthFrom, $monthToExclusive]);
         $monthPersonal = (float)$personalStmt->fetchColumn();
 
+        $monthlyProfit = (float)$monthPaid - (float)$monthBillPersonal - $monthPersonal - $monthBusiness;
+        $cumulativeProfit += $monthlyProfit;
         $monthProfits[] = [
-            'month' => date('Y-m', strtotime($monthFrom)),
+            'month' => $monthKey,
             'label' => date('F Y', strtotime($monthFrom)),
-            'profit' => (float)$monthPaid - (float)$monthBillPersonal - $monthPersonal - $monthBusiness,
+            'profit' => $cumulativeProfit,
+            'monthly_profit' => $monthlyProfit,
         ];
-        $monthCursor->modify('-1 month');
     }
+    $monthProfits = array_reverse($monthProfits);
 
     jsonResponse([
         'success' => true,

@@ -3,7 +3,7 @@ import { api, fmt } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
 const today = () => new Date().toISOString().slice(0, 10)
-const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utilities', 'Transport', 'Salaries', 'Others']
+const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utility Bills', 'Transport', 'Salaries', 'Material Sheets', 'Tools', 'Others']
 
 function ExpensePanel({ type, title, toast }) {
   const [from, setFrom] = useState(today())
@@ -87,8 +87,10 @@ function ExpensePanel({ type, title, toast }) {
   const printStatement = () => {
     const body = document.body
     body.dataset.printExpenseType = type
+    body.dataset.printExpenseCategory = categoryFilter
     const clearPrintTarget = () => {
       if (body.dataset.printExpenseType === type) delete body.dataset.printExpenseType
+      delete body.dataset.printExpenseCategory
     }
     window.addEventListener('afterprint', clearPrintTarget, { once: true })
     window.print()
@@ -104,6 +106,7 @@ function ExpensePanel({ type, title, toast }) {
         </div>
       </div>
       <p className="print-only">Statement period: {from} to {to}</p>
+      <p className="print-only">Category: {categoryFilter}</p>
       <div className="form-grid mb-2 no-print">
         <div className="form-group">
           <label>Description</label>
