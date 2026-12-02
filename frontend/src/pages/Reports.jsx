@@ -80,6 +80,10 @@ export default function Reports({ toast }) {
 
   if (!data) return <div className="loading">Loading reports…</div>
   const r = data.revenue || {}
+  const previousProfit = Number(data.month_profits?.[0]?.profit) || 0
+  const currentMonthReceived = Number(data.current_month_received) || 0
+  const currentMonthProfit = Number(data.current_month_profit) || 0
+  const grandTotal = previousProfit + currentMonthReceived
 
   const byCatAll = data.by_category || []
   const byCat = hasCatFilter
@@ -97,6 +101,8 @@ export default function Reports({ toast }) {
   const matAmountSum = matFiltered.reduce((s, m) => s + (parseFloat(m.total_amount) || 0), 0)
   const loggedFoodExpenseTotal = foodExpenseRows.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0)
   const billLinkedPersonalTotal = Number(r.bill_personal) || 0
+  const addProfitEntries = data.add_profit_entries || []
+  const addProfitTotal = addProfitEntries.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
 
   const shareSummaryWA = () => {
     const periodLabel = /^\d{4}-\d{2}$/.test(period)
@@ -112,11 +118,18 @@ export default function Reports({ toast }) {
       '------------------------',
       `Bills: ${r.bill_count ?? 0}`,
       `Sale: PKR ${Number(r.gross_total || 0).toLocaleString('en-PK')}`,
+      `Add Profit: PKR ${addProfitTotal.toLocaleString('en-PK')}`,
       `Paid: PKR ${Number(r.total_paid || 0).toLocaleString('en-PK')}`,
-      `Unpaid: PKR ${Number(r.total_remaining || 0).toLocaleString('en-PK')}`,
+      `Unpaid (All Time): PKR ${Number(data.all_time_remaining || 0).toLocaleString('en-PK')}`,
       `Business Expenses: PKR ${Number(data.business_expenses || 0).toLocaleString('en-PK')}`,
       `Food Exp: PKR ${Number(data.personal_expenses || 0).toLocaleString('en-PK')}`,
-      `Last Profit: *PKR ${Number(data.profit || 0).toLocaleString('en-PK')}*`,
+      `Selected Period Profit: *PKR ${Number(data.profit || 0).toLocaleString('en-PK')}*`,
+      '------------------------',
+      '*Overall Profit Summary:*',
+      `Previous Profit: PKR ${previousProfit.toLocaleString('en-PK')}`,
+      `Sale Received (This Month): PKR ${currentMonthReceived.toLocaleString('en-PK')}`,
+      `Grand Total: *PKR ${grandTotal.toLocaleString('en-PK')}*`,
+      `Last Profit (This Month): *PKR ${currentMonthProfit.toLocaleString('en-PK')}*`,
       '------------------------',
       '*By Category:*',
     ]
@@ -233,13 +246,20 @@ export default function Reports({ toast }) {
       </p>
 
       <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16 }}>
+        <div className="stat-card"><div className="label">Previous Profit</div><div className="value">{fmt(previousProfit)}</div></div>
+        <div className="stat-card green"><div className="label">Sale Received (This Month)</div><div className="value">{fmt(currentMonthReceived)}</div></div>
+        <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{fmt(grandTotal)}</div></div>
+        <div className="stat-card green"><div className="label">Last Profit (This Month)</div><div className="value">{fmt(currentMonthProfit)}</div></div>
+      </div>
+
+      <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16 }}>
         <div className="stat-card"><div className="label">Bills</div><div className="value">{r.bill_count ?? 0}</div></div>
         <div className="stat-card"><div className="label">Sale</div><div className="value">{fmt(r.gross_total)}</div></div>
         <div className="stat-card green"><div className="label">Paid</div><div className="value">{fmt(r.total_paid)}</div></div>
-        <div className="stat-card red"><div className="label">Unpaid</div><div className="value">{fmt(r.total_remaining)}</div></div>
+        <div className="stat-card red"><div className="label">Unpaid (All Time)</div><div className="value">{fmt(data.all_time_remaining)}</div></div>
         <div className="stat-card"><div className="label">Expenses</div><div className="value">{fmt(data.business_expenses)}</div></div>
         <div className="stat-card"><div className="label">Food Expenses</div><div className="value">{fmt(data.personal_expenses)}</div></div>
-        <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{fmt(data.profit)}</div></div>
+        <div className="stat-card green"><div className="label">Selected Period Profit</div><div className="value">{fmt(data.profit)}</div></div>
       </div>
 
       <div className="card print-statement">
@@ -255,6 +275,27 @@ export default function Reports({ toast }) {
               <td>Total Expenses</td>
               <td>{businessExpenseRows.length + foodExpenseRows.length}</td>
               <td>{fmt(Number(data.business_expenses || 0) + Number(data.personal_expenses || 0))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card print-statement">
+        <div className="card-header"><h3>Add Profit Records</h3></div>
+        <table>
+          <thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead>
+          <tbody>
+            {addProfitEntries.map(entry => (
+              <tr key={entry.id}>
+                <td>{entry.profit_date}</td>
+                <td>{entry.description}{entry.pending ? ' (pending sync)' : ''}</td>
+                <td>{fmt(entry.amount)}</td>
+              </tr>
+            ))}
+            {!addProfitEntries.length && <tr><td colSpan={3} className="empty-state">No Add Profit entries in this period</td></tr>}
+            <tr className="statement-total">
+              <td colSpan={2}>TOTAL ({addProfitEntries.length} entries)</td>
+              <td>{fmt(addProfitTotal)}</td>
             </tr>
           </tbody>
         </table>

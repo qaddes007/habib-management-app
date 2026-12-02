@@ -97,6 +97,7 @@ function importStock(PDO $db, array $row): void {
 }
 
 $db = getDB();
+ensureAddProfitEntriesTable($db);
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
 
@@ -122,6 +123,8 @@ try {
             $page = migrationPage($db, 'expenses', $cursor, 100);
         } elseif ($kind === 'personal_expense') {
             $page = migrationPage($db, 'personal_expenses', $cursor, 100);
+        } elseif ($kind === 'add_profit') {
+            $page = migrationPage($db, 'add_profit_entries', $cursor, 100);
         } elseif ($kind === 'stock') {
             $page = migrationPage($db, 'sheet_stock', $cursor, 100);
         } else {
@@ -154,7 +157,7 @@ try {
         if ($kind === 'complete') {
             $db->prepare('INSERT INTO data_migration_batches (source_id, batch_key) VALUES (?, ?)')
                 ->execute([$sourceId, 'complete']);
-        } elseif (!in_array($kind, ['bill', 'expense', 'personal_expense', 'stock'], true)) {
+        } elseif (!in_array($kind, ['bill', 'expense', 'personal_expense', 'add_profit', 'stock'], true)) {
             $db->rollBack();
             jsonResponse(['error' => 'Invalid migration import type.'], 400);
         } else {
@@ -163,6 +166,7 @@ try {
                 if ($kind === 'bill') importBill($db, $record);
                 elseif ($kind === 'expense') insertMigratedRow($db, 'expenses', $record);
                 elseif ($kind === 'personal_expense') insertMigratedRow($db, 'personal_expenses', $record);
+                elseif ($kind === 'add_profit') insertMigratedRow($db, 'add_profit_entries', $record);
                 else importStock($db, $record);
             }
             $db->prepare('INSERT INTO data_migration_batches (source_id, batch_key) VALUES (?, ?)')

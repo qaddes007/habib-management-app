@@ -111,6 +111,17 @@ CREATE TABLE IF NOT EXISTS payment_history (
     FOREIGN KEY (bill_id) REFERENCES bills(id) ON DELETE CASCADE
 );
 
+-- Standalone sale/profit entries that are not tied to a bill number
+CREATE TABLE IF NOT EXISTS add_profit_entries (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    description VARCHAR(255) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    profit_date DATE NOT NULL,
+    offline_mutation_id VARCHAR(64) NULL UNIQUE,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_profit_date (profit_date)
+);
+
 -- Personal expenses attached to a bill (client-side personal costs)
 CREATE TABLE IF NOT EXISTS bill_personal_expenses (
     id INT AUTO_INCREMENT PRIMARY KEY,

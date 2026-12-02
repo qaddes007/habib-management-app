@@ -18,7 +18,7 @@ export default function Stock({ toast }) {
   const [tab, setTab] = useState('stock')
   const [rows, setRows] = useState([])
   const [stockHistory, setStockHistory] = useState([])
-  const [usagePeriod, setUsagePeriod] = useState('all')
+  const [usagePeriod, setUsagePeriod] = useState('monthly')
   const [report, setReport] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [editingStockId, setEditingStockId] = useState(null)
@@ -254,28 +254,28 @@ export default function Stock({ toast }) {
   const periodEnd = report?.to || new Date().toISOString().slice(0, 10)
   const stockSnapshots = filteredStock.reduce((totals, stock) => {
     const stockLogs = stockHistory.filter(log => Number(log.stock_id) === Number(stock.id))
-    const movementInPeriod = stockLogs
-      .filter(log => String(log.created_at || '').slice(0, 10) >= periodStart && String(log.created_at || '').slice(0, 10) <= periodEnd)
-      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0)
-    const movementsAfterPeriod = stockLogs
-      .filter(log => String(log.created_at || '').slice(0, 10) > periodEnd)
-      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0)
-    const endSheets = Math.max(0, (Number(stock.quantity) || 0) - movementsAfterPeriod)
-    const openingSheets = Math.max(0, endSheets - movementInPeriod)
-    const usedSheets = Math.max(0, -stockLogs
-      .filter(log => Number(log.bill_id) > 0 && String(log.created_at || '').slice(0, 10) >= periodStart && String(log.created_at || '').slice(0, 10) <= periodEnd)
-      .reduce((sum, log) => sum + (Number(log.change_qty) || 0), 0))
+    const billNetChanges = new Map()
+    stockLogs.forEach(log => {
+      const billId = Number(log.bill_id)
+      const billDate = String(log.bill_created_at || '').slice(0, 10)
+      if (billId <= 0 || billDate < periodStart || billDate > periodEnd) return
+      billNetChanges.set(billId, (billNetChanges.get(billId) || 0) + (Number(log.change_qty) || 0))
+    })
+    const usedSheets = [...billNetChanges.values()]
+      .reduce((sum, change) => sum + Math.max(0, -change), 0)
     const sheetArea = SHEET_AREAS[stock.sheet_size] || 32
     const kgPerSheet = Number(stock.kg_per_sheet) || 0
+    const currentSheets = Number(stock.quantity) || 0
+    const openingSheets = currentSheets + usedSheets
     totals.openingSheets += openingSheets
     totals.openingArea += openingSheets * sheetArea
     totals.openingKg += openingSheets * kgPerSheet
     totals.usedSheets += usedSheets
     totals.usedArea += usedSheets * sheetArea
     totals.usedKg += usedSheets * kgPerSheet
-    totals.currentSheets += Number(stock.quantity) || 0
-    totals.currentArea += (Number(stock.quantity) || 0) * sheetArea
-    totals.currentKg += (Number(stock.quantity) || 0) * kgPerSheet
+    totals.currentSheets += currentSheets
+    totals.currentArea += currentSheets * sheetArea
+    totals.currentKg += currentSheets * kgPerSheet
     return totals
   }, { openingSheets: 0, openingArea: 0, openingKg: 0, usedSheets: 0, usedArea: 0, usedKg: 0, currentSheets: 0, currentArea: 0, currentKg: 0 })
   const stockHistoryRows = stockHistory.filter(log =>
@@ -346,10 +346,10 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
-            background: tab === 'stock' ? '#fed7aa' : '#fff7ed',
-            color: '#9a3412',
-            border: '1px solid #fdba74',
+            flex: 1, padding: '14px', fontSize: '1rem',
+            background: tab === 'stock' ? '#dbeafe' : '#f1f5f9',
+            color: '#1e3a8a',
+            border: '1px solid #bfdbfe',
           }}
           onClick={() => setTab('stock')}
         >
@@ -358,7 +358,7 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
+            flex: 1, padding: '14px', fontSize: '1rem',
             background: tab === 'history' ? '#dbeafe' : '#f1f5f9',
             color: '#1e3a8a',
             border: '1px solid #bfdbfe',
@@ -370,9 +370,9 @@ export default function Stock({ toast }) {
         <button
           className="btn"
           style={{
-            flex: 1, minWidth: 0, minHeight: 64, padding: '14px 18px', fontSize: '1rem', fontWeight: 700,
-            background: tab === 'usage' ? '#bfdbfe' : '#eff6ff',
-            color: '#1e40af',
+            flex: 1, padding: '14px', fontSize: '1rem',
+            background: tab === 'usage' ? '#dbeafe' : '#f1f5f9',
+            color: '#1e3a8a',
             border: '1px solid #bfdbfe',
           }}
           onClick={() => setTab('usage')}
@@ -587,9 +587,9 @@ export default function Stock({ toast }) {
                 key={p}
                 className="btn btn-sm"
                 style={{
-                  background: usagePeriod === p ? '#f97316' : '#2c3347',
-                  color: usagePeriod === p ? '#fff' : '#e8ecf4',
-                  border: '1px solid #3d4660',
+                  background: usagePeriod === p ? '#dbeafe' : '#f1f5f9',
+                  color: '#1e3a8a',
+                  border: '1px solid #bfdbfe',
                 }}
                 onClick={() => setUsagePeriod(p)}
               >

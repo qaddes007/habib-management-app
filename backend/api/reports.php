@@ -13,7 +13,56 @@ set_exception_handler(function($e) {
 // Pakistan timezone so bill dates match reports
 date_default_timezone_set('Asia/Karachi');
 
+function receivedAmountBetween(PDO $db, string $from, string $to): float {
+    $payments = $db->prepare("
+        SELECT COALESCE(SUM(LEAST(
+            payment.amount,
+            GREATEST(bill.paid_amount - COALESCE(prior_payments.total_amount,0),0)
+        )),0)
+        FROM payment_history payment
+        JOIN bills bill ON bill.id = payment.bill_id
+        LEFT JOIN (
+            SELECT current_payment.id,
+                   SUM(previous_payment.amount) AS total_amount
+            FROM payment_history current_payment
+            JOIN payment_history previous_payment
+              ON previous_payment.bill_id = current_payment.bill_id
+             AND (
+                 previous_payment.paid_at < current_payment.paid_at
+                 OR (
+                     previous_payment.paid_at = current_payment.paid_at
+                     AND previous_payment.id < current_payment.id
+                 )
+             )
+            GROUP BY current_payment.id
+        ) prior_payments ON prior_payments.id = payment.id
+        WHERE payment.paid_at >= ? AND payment.paid_at < ?
+    ");
+    $payments->execute([$from, $to]);
+    $recordedPayments = (float)$payments->fetchColumn();
+
+    $legacyPayments = $db->prepare("
+        SELECT COALESCE(SUM(GREATEST(b.paid_amount - COALESCE(ph.total_amount,0),0)),0)
+        FROM bills b
+        LEFT JOIN (
+            SELECT bill_id, SUM(amount) AS total_amount
+            FROM payment_history
+            GROUP BY bill_id
+        ) ph ON ph.bill_id = b.id
+        WHERE DATE(b.created_at) >= ? AND DATE(b.created_at) < ?
+    ");
+    $legacyPayments->execute([$from, $to]);
+    $untrackedPayments = (float)$legacyPayments->fetchColumn();
+
+    $entries = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM add_profit_entries WHERE profit_date >= ? AND profit_date < ?');
+    $entries->execute([$from, $to]);
+    $standaloneProfit = (float)$entries->fetchColumn();
+
+    return $recordedPayments + $untrackedPayments + $standaloneProfit;
+}
+
 $db = getDB();
+ensureAddProfitEntriesTable($db);
 try {
     $db->exec("SET time_zone = '+05:00'");
 } catch (Exception $e) { /* ignore if not allowed */ }
@@ -79,6 +128,8 @@ if ($period === 'range') {
     }
 }
 
+$periodEnd = date('Y-m-d', strtotime($to . ' -1 day'));
+
 try {
     $stmt = $db->prepare("
         SELECT 
@@ -86,7 +137,7 @@ try {
             COALESCE(SUM(grand_total),0) as gross_total,
             COALESCE(SUM(discount),0) as total_discount,
             COALESCE(SUM(net_total),0) as net_total,
-            COALESCE(SUM(paid_amount),0) as total_paid,
+            0 as total_paid,
             COALESCE(SUM(remaining_balance),0) as total_remaining,
             COALESCE(SUM(personal_total),0) as bill_personal
         FROM bills
@@ -94,6 +145,12 @@ try {
     ");
     $stmt->execute([$from, $to]);
     $revenue = $stmt->fetch();
+    $revenue['total_paid'] = receivedAmountBetween($db, $from, $to);
+    $profitSalesStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM add_profit_entries WHERE profit_date BETWEEN ? AND ?');
+    $profitSalesStmt->execute([$from, $periodEnd]);
+    $standaloneProfitSales = (float)$profitSalesStmt->fetchColumn();
+    $revenue['gross_total'] = (float)$revenue['gross_total'] + $standaloneProfitSales;
+    $revenue['net_total'] = (float)$revenue['net_total'] + $standaloneProfitSales;
 
     $stmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ?");
     $stmt->execute([$from, $to]);
@@ -242,8 +299,7 @@ try {
 
     $stock = $db->query('SELECT * FROM sheet_stock ORDER BY material, gauge, sheet_size')->fetchAll();
 
-    $stmt = $db->prepare("SELECT id, sr_no, client_name, net_total, paid_amount, remaining_balance,
-                          CASE WHEN remaining_balance <= 0 THEN 'PAID' ELSE 'UNPAID' END AS payment_status, created_at
+    $stmt = $db->prepare("SELECT id, sr_no, client_name, net_total, paid_amount, remaining_balance, payment_status, created_at
                           FROM bills WHERE DATE(created_at) BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 50");
     $stmt->execute([$from, $to]);
     $recentBills = $stmt->fetchAll();
@@ -252,9 +308,14 @@ try {
     $allStmt = $db->prepare("SELECT COUNT(*), COALESCE(SUM(grand_total),0), COALESCE(SUM(paid_amount),0), COALESCE(SUM(remaining_balance),0), COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) < ?");
     $allStmt->execute([$allTimeTo]);
     [$allBillCount, $allGrand, $allPaid, $allRemaining, $allBillPersonal] = $allStmt->fetch(PDO::FETCH_NUM);
+    $allProfitStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM add_profit_entries WHERE profit_date < ?');
+    $allProfitStmt->execute([$allTimeTo]);
+    $allStandaloneProfit = (float)$allProfitStmt->fetchColumn();
+
     $allBusinessStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date < ?');
     $allBusinessStmt->execute([$allTimeTo]);
     $allBusinessExpenses = (float)$allBusinessStmt->fetchColumn();
+
     $allPersonalStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date < ?');
     $allPersonalStmt->execute([$allTimeTo]);
     $allPersonalExpenses = (float)$allPersonalStmt->fetchColumn();
@@ -263,6 +324,8 @@ try {
     $firstActivityStmt = $db->query("
         SELECT MIN(activity_date) FROM (
             SELECT DATE(created_at) AS activity_date FROM bills
+            UNION ALL SELECT DATE(paid_at) FROM payment_history
+            UNION ALL SELECT profit_date FROM add_profit_entries
             UNION ALL SELECT expense_date FROM expenses
             UNION ALL SELECT expense_date FROM personal_expenses
         ) activity_dates
@@ -287,9 +350,7 @@ try {
         $monthFrom = $monthKey . '-01';
         $monthToExclusive = date('Y-m-01', strtotime($monthFrom . ' +1 month'));
 
-        $revStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM payment_history WHERE paid_at >= ? AND paid_at < ?");
-        $revStmt->execute([$monthFrom, $monthToExclusive]);
-        $monthPaid = (float)$revStmt->fetchColumn();
+        $monthPaid = receivedAmountBetween($db, $monthFrom, $monthToExclusive);
 
         $billPersonalStmt = $db->prepare("SELECT COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?");
         $billPersonalStmt->execute([$monthFrom, $monthToExclusive]);
@@ -315,16 +376,45 @@ try {
     $monthProfits = array_reverse($monthProfits);
 
     $currentMonthFrom = date('Y-m-01', strtotime($currentDate));
-    $currentMonthTo = date('Y-m-d', strtotime($currentDate . ' +1 day'));
-    $receivedStmt = $db->prepare('SELECT COALESCE(SUM(amount),0) FROM payment_history WHERE paid_at >= ? AND paid_at < ?');
-    $receivedStmt->execute([$currentMonthFrom, $currentMonthTo]);
-    $currentMonthReceived = (float)$receivedStmt->fetchColumn();
+    $currentMonthEnd = date('Y-m-01', strtotime($currentMonthFrom . ' +1 month'));
+    $currentMonthReceived = receivedAmountBetween($db, $currentMonthFrom, $currentMonthEnd);
+    $currentMonthBillStmt = $db->prepare('SELECT COUNT(*) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?');
+    $currentMonthBillStmt->execute([$currentMonthFrom, $currentMonthEnd]);
+    $currentMonthBillCount = (int)$currentMonthBillStmt->fetchColumn();
+
+    $currentMonthExpensesStmt = $db->prepare("
+        SELECT
+            (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date >= ? AND expense_date < ?) AS business_expenses,
+            (SELECT COALESCE(SUM(amount),0) FROM personal_expenses WHERE expense_date >= ? AND expense_date < ?) AS personal_expenses,
+            (SELECT COALESCE(SUM(personal_total),0) FROM bills WHERE DATE(created_at) >= ? AND DATE(created_at) < ?) AS bill_personal
+    ");
+    $currentMonthExpensesStmt->execute([
+        $currentMonthFrom, $currentMonthEnd,
+        $currentMonthFrom, $currentMonthEnd,
+        $currentMonthFrom, $currentMonthEnd,
+    ]);
+    $currentMonthCosts = $currentMonthExpensesStmt->fetch(PDO::FETCH_ASSOC);
+    $currentMonthProfit = $currentMonthReceived
+        - (float)$currentMonthCosts['business_expenses']
+        - (float)$currentMonthCosts['personal_expenses']
+        - (float)$currentMonthCosts['bill_personal'];
+    $currentMonthExpenses = (float)$currentMonthCosts['business_expenses']
+        + (float)$currentMonthCosts['personal_expenses']
+        + (float)$currentMonthCosts['bill_personal'];
+    $profitEntryStmt = $db->prepare(
+        'SELECT id, description, amount, profit_date
+         FROM add_profit_entries
+         WHERE profit_date BETWEEN ? AND ?
+         ORDER BY profit_date DESC, id DESC'
+    );
+    $profitEntryStmt->execute([$from, $periodEnd]);
+    $addProfitEntries = $profitEntryStmt->fetchAll();
 
     jsonResponse([
         'success' => true,
         'period' => $period,
         'from' => $from,
-        'to' => $today, // show real today to UI, query used $to buffer
+        'to' => $periodEnd,
         'revenue' => $revenue,
         'business_expenses' => $bizExp,
         'personal_expenses' => $persExp,
@@ -334,14 +424,18 @@ try {
         'by_client' => $byClient,
         'material_usage' => $materialUsage,
         'usage_detail' => $usageDetail,
-        'all_time_grand' => (float)$allGrand,
-        'all_time_paid' => (float)$allPaid,
+        'all_time_grand' => (float)$allGrand + $allStandaloneProfit,
+        'all_time_paid' => (float)$allPaid + $allStandaloneProfit,
         'all_time_remaining' => (float)$allRemaining,
         'all_time_bill_count' => (int)$allBillCount,
         'all_time_expenses' => $allBusinessExpenses + $allPersonalExpenses,
-        'all_time_profit' => (float)$allPaid - (float)$allBillPersonal - $allBusinessExpenses - $allPersonalExpenses,
+        'all_time_profit' => (float)$allPaid + $allStandaloneProfit - (float)$allBillPersonal - $allBusinessExpenses - $allPersonalExpenses,
+        'add_profit_entries' => $addProfitEntries,
+        'current_month_bill_count' => $currentMonthBillCount,
+        'current_month_expenses' => $currentMonthExpenses,
         'month_profits' => $monthProfits,
         'current_month_received' => $currentMonthReceived,
+        'current_month_profit' => $currentMonthProfit,
         'stock' => $stock,
         'recent_bills' => $recentBills,
     ]);

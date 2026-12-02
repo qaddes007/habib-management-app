@@ -29,6 +29,7 @@ try {
             }
             if ($action === 'history') {
                 $stmt = $db->query("SELECT sl.id, sl.stock_id, sl.bill_id, sl.change_qty, sl.reason, sl.created_at,
+                        b.created_at AS bill_created_at,
                         COALESCE(NULLIF(sl.material,''), ss.material) AS material,
                         COALESCE(NULLIF(sl.gauge,''), ss.gauge) AS gauge,
                         COALESCE(NULLIF(sl.sheet_size,''), ss.sheet_size) AS sheet_size,
@@ -38,6 +39,7 @@ try {
                             CAST(SUBSTRING_INDEX(COALESCE(NULLIF(sl.sheet_size,''), ss.sheet_size), 'x', -1) AS DECIMAL(10,2))) AS sheet_area
                     FROM stock_log sl
                     LEFT JOIN sheet_stock ss ON ss.id=sl.stock_id
+                    LEFT JOIN bills b ON b.id=sl.bill_id
                     ORDER BY sl.created_at DESC, sl.id DESC");
                 jsonResponse(['success' => true, 'data' => $stmt->fetchAll()]);
             }

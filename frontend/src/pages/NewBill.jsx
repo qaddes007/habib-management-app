@@ -699,11 +699,14 @@ export default function NewBill({ toast }) {
   const [clientName, setClientName] = useState('')
   const [clientPhone, setClientPhone] = useState('')
   const [discount, setDiscount] = useState(0)
+  const [addProfitDescription, setAddProfitDescription] = useState('')
+  const [addProfitAmount, setAddProfitAmount] = useState('')
   const [paid, setPaid] = useState('')
   const [notes, setNotes] = useState('')
   const [frames, setFrames] = useState([emptyFrame()])
   const [stockRows, setStockRows] = useState([])
   const [saving, setSaving] = useState(false)
+  const [savingAddProfit, setSavingAddProfit] = useState(false)
   const [loadingEdit, setLoadingEdit] = useState(!!editId)
 
   useEffect(() => {
@@ -904,6 +907,34 @@ export default function NewBill({ toast }) {
     }
   }
 
+  const saveAddProfit = async () => {
+    const amount = Math.max(0, Number.parseFloat(addProfitAmount) || 0)
+    if (!addProfitDescription.trim() || amount <= 0) {
+      toast('Add Profit description and a positive amount are required', true)
+      return
+    }
+    setSavingAddProfit(true)
+    try {
+      const result = await api.addProfit({
+        description: addProfitDescription.trim(),
+        amount,
+        profit_date: (() => {
+          const today = new Date()
+          return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+        })(),
+      })
+      toast(result.pending
+        ? 'Add Profit saved on this laptop; it will sync later.'
+        : 'Add Profit saved to sales and reports.')
+      setAddProfitDescription('')
+      setAddProfitAmount('')
+    } catch (e) {
+      toast(e.message, true)
+    } finally {
+      setSavingAddProfit(false)
+    }
+  }
+
   if (loadingEdit) return <div className="loading">Loading bill…</div>
 
   return (
@@ -962,6 +993,31 @@ export default function NewBill({ toast }) {
           onClick={() => setFrames(p => [...p, emptyFrame()])}>
           + Add Frame
         </button>
+      </div>
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-header">
+          <div>
+            <h3 style={{ margin: 0 }}>Add Profit</h3>
+            <small className="text-muted">Independent sale entry; it will not be added to this bill or assigned a bill number.</small>
+          </div>
+        </div>
+        <div className="form-grid">
+          <div className="form-group">
+            <label>Description *</label>
+            <input value={addProfitDescription} onChange={e => setAddProfitDescription(e.target.value)} placeholder="Profit description" />
+          </div>
+          <div className="form-group">
+            <label>Amount (PKR) *</label>
+            <input type="number" value={addProfitAmount} onChange={e => setAddProfitAmount(e.target.value)} min="0.01" step="0.01" placeholder="0.00" />
+          </div>
+          <div className="form-group">
+            <label>&nbsp;</label>
+            <button type="button" className="btn btn-green" onClick={saveAddProfit} disabled={savingAddProfit}>
+              {savingAddProfit ? 'Saving…' : 'Save Add Profit'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {frames.map((f, i) => (

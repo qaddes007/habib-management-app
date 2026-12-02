@@ -55,10 +55,9 @@ try {
                     $params[] = "%$search%";
                     $params[] = "%$search%";
                 }
-                if ($status === 'PAID') {
-                    $where[] = 'remaining_balance <= 0';
-                } elseif ($status === 'UNPAID' || $status === 'DUE') {
-                    $where[] = 'remaining_balance > 0 AND DATE(created_at) <= CURDATE()';
+                if (in_array($status, ['PAID', 'PARTIAL', 'UNPAID'])) {
+                    $where[] = 'payment_status = ?';
+                    $params[] = $status;
                 }
                 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
@@ -69,10 +68,6 @@ try {
                 $stmt = $db->prepare("SELECT * FROM bills $whereSql ORDER BY sr_no DESC LIMIT $limit OFFSET $offset");
                 $stmt->execute($params);
                 $bills = $stmt->fetchAll();
-                foreach ($bills as &$billRow) {
-                    $billRow['payment_status'] = (float)$billRow['remaining_balance'] <= 0 ? 'PAID' : 'UNPAID';
-                }
-                unset($billRow);
 
                 // Attach frame count
                 foreach ($bills as &$b) {
@@ -90,7 +85,6 @@ try {
                 $stmt->execute([$id]);
                 $bill = $stmt->fetch();
                 if (!$bill) jsonResponse(['error' => 'Bill not found'], 404);
-                $bill['payment_status'] = (float)$bill['remaining_balance'] <= 0 ? 'PAID' : 'UNPAID';
 
                 $fs = $db->prepare('SELECT * FROM bill_frames WHERE bill_id = ? ORDER BY serial');
                 $fs->execute([$id]);
@@ -197,7 +191,7 @@ try {
                 $net = max(0, $grand - $discount);
                 $paid = max(0, (float)($input['paid_amount'] ?? 0));
                 $remaining = max(0, $net - $paid);
-                $status = $remaining <= 0 ? 'PAID' : 'UNPAID';
+                $status = $remaining <= 0 ? 'PAID' : ($paid > 0 ? 'PARTIAL' : 'UNPAID');
 
                 $personalTotal = 0;
                 $personalExpenses = $input['personal_expenses'] ?? [];
@@ -376,7 +370,7 @@ try {
 
                 $newPaid = (float)$bill['paid_amount'] + $amount;
                 $remaining = max(0, (float)$bill['net_total'] - $newPaid);
-                $status = $remaining <= 0 ? 'PAID' : 'UNPAID';
+                $status = $remaining <= 0 ? 'PAID' : 'PARTIAL';
 
                 $db->prepare('UPDATE bills SET paid_amount=?, remaining_balance=?, payment_status=? WHERE id=?')
                    ->execute([$newPaid, $remaining, $status, $billId]);

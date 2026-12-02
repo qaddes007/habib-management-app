@@ -121,6 +121,7 @@ function queuedWriteKind(url, method, body) {
   if (parsed.pathname.endsWith('/bills.php') && action === 'add_payment') return 'payment';
   if (parsed.pathname.endsWith('/expenses.php') && !action) return 'expense';
   if (parsed.pathname.endsWith('/expenses.php') && action === 'update') return 'expense_update';
+  if (parsed.pathname.endsWith('/add_profit.php')) return 'add_profit';
   if (parsed.pathname.endsWith('/stock.php') && ['add', 'update'].includes(action) && !body?.id) return 'stock';
   if (parsed.pathname.endsWith('/stock.php') && action === 'update' && body?.id) return 'stock_update';
   if (parsed.pathname.endsWith('/stock.php') && action === 'adjust' && Number(body?.id) !== 0) return 'stock_adjust';
@@ -263,6 +264,7 @@ function enqueueOfflineWrite(url, method, body, kind, mutationId = crypto.random
 
   if (kind === 'bill') return { success: true, bill_id: localId, sr_no: 'PENDING', pending: true };
   if (kind === 'expense' || kind === 'stock') return { success: true, id: localId, pending: true };
+  if (kind === 'add_profit') return { success: true, pending: true };
   return { success: true, id: recordId, bill_id: recordId, pending: true };
 }
 
@@ -461,7 +463,7 @@ function calculatePendingBill(operation, existingBill = null) {
     net_total: net,
     paid_amount: totalPaid,
     remaining_balance: Math.max(0, net - totalPaid),
-    payment_status: totalPaid >= net ? 'PAID' : 'UNPAID',
+    payment_status: totalPaid >= net ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID',
     notes: payload.notes || '',
     frames,
     frame_count: frames.length,
@@ -652,7 +654,7 @@ function addQueuedChanges(url, response) {
           ...updated,
           paid_amount: paid,
           remaining_balance: remaining,
-          payment_status: remaining === 0 ? 'PAID' : 'UNPAID',
+          payment_status: remaining === 0 ? 'PAID' : 'PARTIAL',
           payment_history: [
             ...(updated.payment_history || []),
             ...payments.map(item => ({
@@ -993,6 +995,32 @@ function addQueuedChanges(url, response) {
       }
     }
 
+    for (const operation of queue.filter(item => item.kind === 'add_profit')) {
+      const date = operation.body.profit_date;
+      if (!inPeriod(date)) continue;
+      const amount = Number(operation.body.amount) || 0;
+      if (amount <= 0) continue;
+      result.add_profit_entries = result.add_profit_entries || [];
+      result.add_profit_entries.unshift({
+        id: `pending-${operation.id}`,
+        description: operation.body.description,
+        amount,
+        profit_date: date,
+        pending: true,
+      });
+      add('gross_total', amount);
+      add('net_total', amount);
+      add('total_paid', amount);
+      result.profit = (Number(result.profit) || 0) + amount;
+      result.all_time_grand = (Number(result.all_time_grand) || 0) + amount;
+      result.all_time_paid = (Number(result.all_time_paid) || 0) + amount;
+      result.all_time_profit = (Number(result.all_time_profit) || 0) + amount;
+      if (String(date).slice(0, 7) === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`) {
+        result.current_month_received = (Number(result.current_month_received) || 0) + amount;
+        result.current_month_profit = (Number(result.current_month_profit) || 0) + amount;
+      }
+    }
+
     const remainingByBill = new Map();
     for (const payment of queue.filter(item =>
       item.kind === 'payment' &&
@@ -1020,7 +1048,7 @@ function addQueuedChanges(url, response) {
       if (recentBill) {
         recentBill.paid_amount = (Number(recentBill.paid_amount) || 0) + amount;
         recentBill.remaining_balance = Math.max(0, (Number(recentBill.remaining_balance) || 0) - applied);
-        recentBill.payment_status = recentBill.remaining_balance === 0 ? 'PAID' : 'UNPAID';
+        recentBill.payment_status = recentBill.remaining_balance === 0 ? 'PAID' : 'PARTIAL';
         recentBill.pending_changes = true;
       }
     }
@@ -1296,6 +1324,7 @@ export const api = {
   addExpense: (type, body) => request(`/expenses.php?type=${type}`, { method: 'POST', body: JSON.stringify(body) }),
   deleteExpense: (type, id) => request(`/expenses.php?type=${type}&id=${id}`, { method: 'DELETE' }),
   updateExpense: (type, body) => request(`/expenses.php?type=${type}&action=update`, { method: 'POST', body: JSON.stringify(body) }),
+  addProfit: (body) => request('/add_profit.php', { method: 'POST', body: JSON.stringify(body) }),
 
   // Reports
   report: (period, from = '', to = '') => {

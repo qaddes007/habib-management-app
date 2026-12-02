@@ -71,6 +71,18 @@ function getDB(): PDO {
     return $pdo;
 }
 
+function ensureAddProfitEntriesTable(PDO $db): void {
+    $db->exec("CREATE TABLE IF NOT EXISTS add_profit_entries (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        description VARCHAR(255) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        profit_date DATE NOT NULL,
+        offline_mutation_id VARCHAR(64) NULL UNIQUE,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_profit_date (profit_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
 function jsonResponse($data, int $code = 200): void {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
@@ -80,7 +92,7 @@ function jsonResponse($data, int $code = 200): void {
 
 function ensureOfflineMutationColumn(PDO $db, string $table): void {
     static $ready = [];
-    $allowed = ['bills', 'payment_history', 'expenses', 'personal_expenses', 'stock_log'];
+    $allowed = ['bills', 'payment_history', 'expenses', 'personal_expenses', 'stock_log', 'add_profit_entries'];
     if (!in_array($table, $allowed, true)) {
         throw new InvalidArgumentException('Unsupported offline mutation table.');
     }
