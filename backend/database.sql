@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS personal_expenses (
     id INT AUTO_INCREMENT PRIMARY KEY,
     description VARCHAR(255) NOT NULL,
     amount DECIMAL(12,2) NOT NULL,
+    category VARCHAR(100) DEFAULT 'Food',
     expense_date DATE NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_date (expense_date)

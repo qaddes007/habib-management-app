@@ -3,6 +3,7 @@ import { api, fmt } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
 const today = () => new Date().toISOString().slice(0, 10)
+const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utilities', 'Transport', 'Salaries', 'Others']
 
 function ExpensePanel({ type, title, toast }) {
   const [from, setFrom] = useState(today())
@@ -13,13 +14,15 @@ function ExpensePanel({ type, title, toast }) {
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today())
   const [cat, setCat] = useState('General')
+  const [categoryFilter, setCategoryFilter] = useState(type === 'all' ? 'All' : 'All')
   const [editId, setEditId] = useState(null)
+  const [editType, setEditType] = useState(null)
 
   const load = useCallback(() => {
-    api.listExpenses(type, from, to)
+    api.listExpenses(type, from, to, categoryFilter)
       .then(d => { setRows(d.data || []); setTotal(d.total || 0) })
       .catch(e => toast(e.message, true))
-  }, [type, from, to])
+  }, [type, from, to, categoryFilter])
 
   useEffect(() => { load() }, [load])
   useAutoRefresh(load)
@@ -30,10 +33,12 @@ function ExpensePanel({ type, title, toast }) {
     setDate(today())
     setCat('General')
     setEditId(null)
+    setEditType(null)
   }
 
   const startEdit = (e) => {
     setEditId(e.id)
+    setEditType(e.expense_type || null)
     setDesc(e.description || '')
     setAmount(String(e.amount ?? ''))
     setDate(e.expense_date || today())
@@ -52,11 +57,12 @@ function ExpensePanel({ type, title, toast }) {
         expense_date: date,
         category: cat,
       }
+      const actualType = editType || (type === 'all' ? (cat === 'Food' ? 'personal' : 'business') : type)
       if (editId) {
-        const result = await api.updateExpense(type, { ...body, id: editId })
+        const result = await api.updateExpense(actualType, { ...body, id: editId })
         toast(result.pending ? 'Expense update saved on this laptop; it will sync later.' : 'Expense updated')
       } else {
-        const result = await api.addExpense(type, body)
+        const result = await api.addExpense(actualType, body)
         toast(result.pending ? 'Expense saved on this laptop; it will sync later.' : 'Expense added')
       }
       resetForm()
@@ -69,7 +75,7 @@ function ExpensePanel({ type, title, toast }) {
   const del = async (id) => {
     if (!confirm('Delete this expense?')) return
     try {
-      const result = await api.deleteExpense(type, id)
+      const result = await api.deleteExpense(type === 'all' ? (rows.find(r => r.id === id)?.expense_type || 'business') : type, id)
       toast(result.pending ? 'Expense deletion saved on this laptop; it will sync later.' : 'Deleted')
       if (editId === id) resetForm()
       load()
@@ -107,12 +113,11 @@ function ExpensePanel({ type, title, toast }) {
           <label>Amount</label>
           <input type="number" value={amount} onChange={e => setAmount(e.target.value)} min="0" step="0.01" />
         </div>
-        {type === 'business' && (
+        {(type === 'business' || type === 'all') && (
           <div className="form-group">
             <label>Category</label>
             <select value={cat} onChange={e => setCat(e.target.value)}>
-              <option>General</option><option>Utilities</option><option>Transport</option>
-              <option>Salaries</option><option>Materials</option><option>Other</option>
+              {EXPENSE_CATEGORIES.filter(category => category !== 'All').map(category => <option key={category}>{category}</option>)}
             </select>
           </div>
         )}
@@ -121,6 +126,15 @@ function ExpensePanel({ type, title, toast }) {
           <input type="date" value={date} onChange={e => setDate(e.target.value)} />
         </div>
       </div>
+      {type === 'all' && (
+        <div className="btn-group mb-2 no-print" style={{ flexWrap: 'wrap' }}>
+          {EXPENSE_CATEGORIES.map(category => (
+            <button key={category} type="button"
+              className={`btn btn-sm ${categoryFilter === category ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setCategoryFilter(category)}>{category}</button>
+          ))}
+        </div>
+      )}
       <div className="btn-group mb-2 no-print" style={{ justifyContent: 'space-between' }}>
         <div className="btn-group">
           <button className="btn btn-orange btn-sm" onClick={save}>
@@ -140,15 +154,15 @@ function ExpensePanel({ type, title, toast }) {
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Date</th><th>Description</th>{type === 'business' && <th>Category</th>}<th>Amount</th><th className="no-print">Actions</th></tr>
+            <tr><th>Date</th><th>Description</th>{(type === 'business' || type === 'all') && <th>Category</th>}<th>Amount</th><th className="no-print">Actions</th></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={type === 'business' ? 5 : 4} className="empty-state">No expenses</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={(type === 'business' || type === 'all') ? 5 : 4} className="empty-state">No expenses</td></tr>}
             {rows.map(e => (
               <tr key={e.id} style={editId === e.id ? { background: 'rgba(249,115,22,0.12)' } : undefined}>
                 <td>{e.expense_date}</td>
                 <td>{e.description}{e.pending && <span className="badge badge-unpaid" style={{ marginLeft: 8 }}>Pending sync</span>}</td>
-                {type === 'business' && <td>{e.category || '—'}</td>}
+                {(type === 'business' || type === 'all') && <td>{e.category || (e.expense_type === 'personal' ? 'Food' : '—')}</td>}
                 <td>{fmt(e.amount)}</td>
                 <td className="btn-group no-print">
                   <button className="btn btn-blue btn-sm" onClick={() => startEdit(e)}>Edit</button>
@@ -157,7 +171,7 @@ function ExpensePanel({ type, title, toast }) {
               </tr>
             ))}
             <tr className="statement-total">
-              <td colSpan={type === 'business' ? 3 : 2}>TOTAL ({rows.length} entries)</td>
+              <td colSpan={(type === 'business' || type === 'all') ? 3 : 2}>TOTAL ({rows.length} entries)</td>
               <td>{fmt(total)}</td>
               <td className="no-print"></td>
             </tr>
@@ -172,10 +186,7 @@ export default function Expenses({ toast }) {
   return (
     <div className="container">
       <div className="page-title"><span>💸 Expenses</span></div>
-      <div className="grid-2">
-        <ExpensePanel type="business" title="Business Expenses" toast={toast} />
-        <ExpensePanel type="personal" title="Food Expenses" toast={toast} />
-      </div>
+      <ExpensePanel type="all" title="All Expenses" toast={toast} />
     </div>
   )
 }

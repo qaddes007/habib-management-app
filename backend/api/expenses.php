@@ -11,6 +11,8 @@ set_exception_handler(function($e) {
 });
 
 $db = getDB();
+try { $db->exec("ALTER TABLE personal_expenses ADD COLUMN category VARCHAR(100) DEFAULT 'Food'"); } catch (Exception $e) {}
+try { $db->exec("UPDATE personal_expenses SET category='Food' WHERE category IS NULL OR TRIM(category)='' "); } catch (Exception $e) {}
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
 $type = $_GET['type'] ?? 'business'; // business | personal
@@ -23,13 +25,54 @@ try {
             $dateFrom = $_GET['from'] ?? date('Y-m-d');
             $dateTo   = $_GET['to'] ?? date('Y-m-d');
 
-            $stmt = $db->prepare("SELECT * FROM $table WHERE expense_date BETWEEN ? AND ? ORDER BY expense_date DESC, id DESC");
-            $stmt->execute([$dateFrom, $dateTo]);
-            $rows = $stmt->fetchAll();
-
-            $sumStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM $table WHERE expense_date BETWEEN ? AND ?");
-            $sumStmt->execute([$dateFrom, $dateTo]);
-            $total = (float)$sumStmt->fetchColumn();
+            $category = trim($_GET['category'] ?? 'All');
+            if ($type === 'all') {
+                $whereBusiness = 'expense_date BETWEEN ? AND ?';
+                $paramsBusiness = [$dateFrom, $dateTo];
+                $wherePersonal = 'expense_date BETWEEN ? AND ?';
+                $paramsPersonal = [$dateFrom, $dateTo];
+                if ($category !== '' && strcasecmp($category, 'All') !== 0) {
+                    if (strcasecmp($category, 'Others') === 0) {
+                        $whereBusiness .= " AND category IN ('Others','Other')";
+                    } else {
+                        $whereBusiness .= ' AND category=?';
+                        $paramsBusiness[] = $category;
+                    }
+                    $wherePersonal .= " AND COALESCE(NULLIF(category,''),'Food')=?";
+                    $paramsPersonal[] = $category;
+                }
+                $rows = [];
+                $bizStmt = $db->prepare("SELECT id, description, amount, category, expense_date, 'business' AS expense_type FROM expenses WHERE $whereBusiness ORDER BY expense_date DESC, id DESC");
+                $bizStmt->execute($paramsBusiness);
+                foreach ($bizStmt->fetchAll() as $row) $rows[] = $row;
+                $perStmt = $db->prepare("SELECT id, description, amount, COALESCE(NULLIF(category,''),'Food') AS category, expense_date, 'personal' AS expense_type FROM personal_expenses WHERE $wherePersonal ORDER BY expense_date DESC, id DESC");
+                $perStmt->execute($paramsPersonal);
+                foreach ($perStmt->fetchAll() as $row) $rows[] = $row;
+                usort($rows, function($a, $b) {
+                    $dateCompare = strcmp((string)$b['expense_date'], (string)$a['expense_date']);
+                    return $dateCompare !== 0 ? $dateCompare : ((int)$b['id'] - (int)$a['id']);
+                });
+                $total = array_sum(array_map(fn($row) => (float)$row['amount'], $rows));
+            } else {
+                $where = 'expense_date BETWEEN ? AND ?';
+                $params = [$dateFrom, $dateTo];
+                if ($category !== '' && strcasecmp($category, 'All') !== 0) {
+                    $column = $type === 'personal' ? "COALESCE(NULLIF(category,''),'Food')" : 'category';
+                    if ($type === 'business' && strcasecmp($category, 'Others') === 0) {
+                        $where .= " AND category IN ('Others','Other')";
+                    } else {
+                        $where .= " AND $column=?";
+                        $params[] = $category;
+                    }
+                }
+                $stmt = $db->prepare("SELECT *, '" . ($type === 'personal' ? 'personal' : 'business') . "' AS expense_type FROM $table WHERE $where ORDER BY expense_date DESC, id DESC");
+                $stmt->execute($params);
+                $rows = $stmt->fetchAll();
+                $sumColumn = $type === 'personal' ? 'amount' : 'amount';
+                $sumStmt = $db->prepare("SELECT COALESCE(SUM($sumColumn),0) FROM $table WHERE $where");
+                $sumStmt->execute($params);
+                $total = (float)$sumStmt->fetchColumn();
+            }
 
             jsonResponse(['success' => true, 'data' => $rows, 'total' => $total]);
 
@@ -40,7 +83,8 @@ try {
             $desc = trim($input['description'] ?? '');
             $amount = (float)($input['amount'] ?? 0);
             $date = $input['expense_date'] ?? date('Y-m-d');
-            $cat = $input['category'] ?? 'General';
+            $cat = trim($input['category'] ?? ($type === 'personal' ? 'Food' : 'General'));
+            if ($type === 'personal') $cat = $cat === '' ? 'Food' : $cat;
 
             if ($desc === '' || $amount <= 0) jsonResponse(['error' => 'Description and amount required'], 400);
 
@@ -60,8 +104,8 @@ try {
                 $record->execute([$id]);
                 if (!$record->fetch()) jsonResponse(['error' => 'Expense not found'], 404);
                 if ($type === 'personal') {
-                    $sql = 'UPDATE personal_expenses SET description=?, amount=?, expense_date=?';
-                    $params = [$desc, $amount, $date];
+                    $sql = 'UPDATE personal_expenses SET description=?, amount=?, category=?, expense_date=?';
+                    $params = [$desc, $amount, $cat ?: 'Food', $date];
                 } else {
                     $sql = 'UPDATE expenses SET description=?, amount=?, category=?, expense_date=?';
                     $params = [$desc, $amount, $cat, $date];
@@ -92,8 +136,8 @@ try {
             ensureDataChangeCounterTable($db);
             $db->beginTransaction();
             if ($type === 'personal') {
-                $db->prepare('INSERT INTO personal_expenses (description, amount, expense_date, offline_mutation_id) VALUES (?,?,?,?)')
-                   ->execute([$desc, $amount, $date, $mutationId]);
+                $db->prepare('INSERT INTO personal_expenses (description, amount, category, expense_date, offline_mutation_id) VALUES (?,?,?,?,?)')
+                   ->execute([$desc, $amount, $cat ?: 'Food', $date, $mutationId]);
             } else {
                 $db->prepare('INSERT INTO expenses (description, amount, category, expense_date, offline_mutation_id) VALUES (?,?,?,?,?)')
                    ->execute([$desc, $amount, $cat, $date, $mutationId]);

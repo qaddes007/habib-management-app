@@ -3,6 +3,24 @@ import { Link } from 'react-router-dom'
 import { api, fmt, CAT_LABELS, isApiOnline } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
+const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utilities', 'Transport', 'Salaries', 'Others']
+
+function getPeriodDates(period) {
+  const now = new Date()
+  const to = now.toISOString().slice(0, 10)
+  if (period === 'weekly') {
+    const dow = now.getDay()
+    const saturdayOffset = dow === 6 ? 0 : dow === 0 ? 1 : dow + 1
+    const start = new Date(now)
+    start.setDate(now.getDate() - saturdayOffset)
+    return { from: start.toISOString().slice(0, 10), to }
+  }
+  if (period === 'monthly') {
+    return { from: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`, to }
+  }
+  return { from: to, to }
+}
+
 function StatusBadge({ status }) {
   // PARTIAL shown as UNPAID (red); PAID green
   const display = status === 'PAID' ? 'PAID' : 'UNPAID'
@@ -22,6 +40,10 @@ export default function Dashboard({ toast }) {
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [expenseModal, setExpenseModal] = useState(false)
+  const [expenseCategory, setExpenseCategory] = useState('All')
+  const [expenseRows, setExpenseRows] = useState([])
+  const [expenseTotal, setExpenseTotal] = useState(0)
   const requestId = useRef(0)
 
   const load = useCallback(async () => {
@@ -61,6 +83,17 @@ export default function Dashboard({ toast }) {
   const data = snapshot?.data
   const r = data?.revenue || {}
 
+  useEffect(() => {
+    if (!expenseModal) return
+    const { from, to } = getPeriodDates(period)
+    api.listExpenses('all', from, to, expenseCategory)
+      .then(d => {
+        setExpenseRows(d.data || [])
+        setExpenseTotal(d.total || 0)
+      })
+      .catch(e => toast(e.message, true))
+  }, [expenseModal, expenseCategory, period, toast])
+
   return (
     <>
       {error && (
@@ -84,10 +117,52 @@ export default function Dashboard({ toast }) {
         <div className="stat-card"><div className="label">Sale</div><div className="value">{data ? fmt(r.gross_total) : '—'}</div></div>
         <div className="stat-card green"><div className="label">Paid</div><div className="value">{data ? fmt(r.total_paid) : '—'}</div></div>
         <div className="stat-card red"><div className="label">Unpaid</div><div className="value">{data ? fmt(r.total_remaining) : '—'}</div></div>
-        <div className="stat-card"><div className="label">Expenses</div><div className="value">{data ? fmt(data.business_expenses) : '—'}</div></div>
-        <div className="stat-card"><div className="label">Food Expenses</div><div className="value">{data ? fmt(data.personal_expenses) : '—'}</div></div>
+        <button type="button" className="stat-card" onClick={() => setExpenseModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: '0' }}>
+          <div className="label">Expenses</div>
+          <div className="value">{data ? fmt((Number(data.business_expenses) || 0) + (Number(data.personal_expenses) || 0)) : '—'}</div>
+        </button>
         <div className="stat-card green"><div className="label">Last Profit</div><div className="value">{data ? fmt(data.profit) : '—'}</div></div>
       </div>
+
+      {expenseModal && (
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setExpenseModal(false)}>
+          <div className="modal" style={{ width: 'min(760px, calc(100vw - 32px))', maxHeight: '80vh', overflow: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <h2 style={{ margin: 0 }}>Expenses</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setExpenseModal(false)}>Close</button>
+            </div>
+            <div className="btn-group" style={{ margin: '14px 0', flexWrap: 'wrap' }}>
+              {EXPENSE_CATEGORIES.map(category => (
+                <button key={category} type="button"
+                  className={`btn btn-sm ${expenseCategory === category ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setExpenseCategory(category)}>{category}</button>
+              ))}
+            </div>
+            <div style={{ fontWeight: 800, color: 'var(--text-orange)', marginBottom: 10 }}>
+              {expenseCategory} Total: {fmt(expenseTotal)}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead>
+                <tbody>
+                  {expenseRows.length === 0 && <tr><td colSpan={4} className="empty-state">No expenses</td></tr>}
+                  {expenseRows.map(row => (
+                    <tr key={`${row.expense_type}-${row.id}`}>
+                      <td>{row.expense_date}</td>
+                      <td>{row.description}</td>
+                      <td>{row.category || (row.expense_type === 'personal' ? 'Food' : 'General')}</td>
+                      <td>{fmt(row.amount)}</td>
+                    </tr>
+                  ))}
+                  {expenseRows.length > 0 && (
+                    <tr className="statement-total"><td colSpan={3}>TOTAL</td><td>{fmt(expenseTotal)}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="container">
         <div className="page-title">

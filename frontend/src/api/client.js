@@ -1291,7 +1291,7 @@ export const api = {
   deleteStock: (id) => request(`/stock.php?id=${id}`, { method: 'DELETE' }),
 
   // Expenses
-  listExpenses: (type, from, to) => request(`/expenses.php?type=${type}&from=${from}&to=${to}`),
+  listExpenses: (type, from, to, category = 'All') => request(`/expenses.php?type=${type}&from=${from}&to=${to}&category=${encodeURIComponent(category)}`),
   addExpense: (type, body) => request(`/expenses.php?type=${type}`, { method: 'POST', body: JSON.stringify(body) }),
   deleteExpense: (type, id) => request(`/expenses.php?type=${type}&id=${id}`, { method: 'DELETE' }),
   updateExpense: (type, body) => request(`/expenses.php?type=${type}&action=update`, { method: 'POST', body: JSON.stringify(body) }),

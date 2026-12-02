@@ -1117,6 +1117,8 @@ input:focus, select:focus, textarea:focus {
     margin-bottom: 8px !important;
   }
 
+  body[data-print-expense-type="all"] .expense-panel[data-expense-type="business"],
+  body[data-print-expense-type="all"] .expense-panel[data-expense-type="personal"],
   body[data-print-expense-type="business"] .expense-panel[data-expense-type="personal"],
   body[data-print-expense-type="personal"] .expense-panel[data-expense-type="business"] {
     display: none !important;

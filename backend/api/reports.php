@@ -244,7 +244,8 @@ try {
         'to' => $today, // show real today to UI, query used $to buffer
         'revenue' => $revenue,
         'business_expenses' => $bizExp,
-        'personal_expenses' => $totalPersonal,
+        'personal_expenses' => $persExp,
+        'bill_personal_expenses' => (float)$revenue['bill_personal'],
         'profit' => $profit,
         'by_category' => $byCategory,
         'by_client' => $byClient,
