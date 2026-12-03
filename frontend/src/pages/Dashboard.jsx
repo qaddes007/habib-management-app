@@ -90,6 +90,8 @@ export default function Dashboard({ toast }) {
   const r = data?.revenue || {}
   const monthProfits = data?.month_profits || []
   const cumulativePreviousProfit = monthProfits[0]?.profit ?? 0
+  const grandTotal = (Number(cumulativePreviousProfit) || 0) + (Number(data?.current_month_received) || 0)
+  const currentMonthProfit = grandTotal - (Number(data?.current_month_expenses) || 0)
 
   useEffect(() => {
     if (!expenseModal) return
@@ -150,7 +152,7 @@ export default function Dashboard({ toast }) {
         </div>
 
         <div className="stat-card green"><div className="label">Sale - Received (This Month)</div><div className="value">{data ? fmt(data.current_month_received) : '—'}</div></div>
-        <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{data ? fmt((Number(cumulativePreviousProfit) || 0) + (Number(data.current_month_received) || 0)) : '—'}</div></div>
+        <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{data ? fmt(grandTotal) : '—'}</div></div>
         <button type="button" className="stat-card red" onClick={() => setUnpaidModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: 0 }}>
           <div className="label">Sale - Unpaid</div>
           <div className="value">{data ? fmt(data.all_time_remaining) : '—'}</div>
@@ -161,7 +163,7 @@ export default function Dashboard({ toast }) {
           <div className="value">{data ? fmt(data.current_month_expenses) : '—'}</div>
         </button>
 
-        <div className="stat-card green"><div className="label">Last Profit (This Month)</div><div className="value">{data ? fmt(data.current_month_profit) : '—'}</div></div>
+        <div className="stat-card green"><div className="label">Last Profit (This Month)</div><div className="value">{data ? fmt(currentMonthProfit) : '—'}</div></div>
       </div>
 
       {expenseModal && (

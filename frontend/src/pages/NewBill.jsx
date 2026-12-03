@@ -316,10 +316,6 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
               <GaugeSelect value={frame.gauge} list={CNC_GAUGES} onChange={v => onChange({ ...frame, gauge: v, cnc_gauge: v })} />
             </div>
             <div className="form-group">
-              <label>Sheets Used</label>
-              <input type="number" value={frame.pcs} onFocus={clearZeroOnFocus('pcs')} onChange={e => set('pcs', e.target.value)} min="1" step="1" />
-            </div>
-            <div className="form-group">
               <label>Sheet Size</label>
               <SheetSelect value={frame.sheet_size} onChange={v => set('sheet_size', v)} />
             </div>
@@ -561,10 +557,6 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
               <SheetSelect value={frame.sheet_size} onChange={v => set('sheet_size', v)} />
             </div>
             <div className="form-group">
-              <label>Sheets Used</label>
-              <input type="number" value={frame.pcs} onFocus={clearZeroOnFocus('pcs')} onChange={e => set('pcs', e.target.value)} min="1" step="1" />
-            </div>
-            <div className="form-group">
               <label>Rate per Bend</label>
               <input type="number" value={frame.bend_rate} onFocus={clearZeroOnFocus('bend_rate')} onChange={e => set('bend_rate', e.target.value)} min="0" step="0.01" />
             </div>
@@ -608,10 +600,6 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
             <div className="form-group">
               <label>Sheet Size</label>
               <SheetSelect value={frame.sheet_size} onChange={v => set('sheet_size', v)} />
-            </div>
-            <div className="form-group">
-              <label>Sheets Used</label>
-              <input type="number" value={frame.pcs} onFocus={clearZeroOnFocus('pcs')} onChange={e => set('pcs', e.target.value)} min="1" step="1" />
             </div>
             <div className="form-group">
               <label>Total Kg Sold</label>
@@ -699,6 +687,7 @@ export default function NewBill({ toast }) {
   const [clientName, setClientName] = useState('')
   const [clientPhone, setClientPhone] = useState('')
   const [discount, setDiscount] = useState(0)
+  const [showAddProfit, setShowAddProfit] = useState(false)
   const [addProfitDescription, setAddProfitDescription] = useState('')
   const [addProfitAmount, setAddProfitAmount] = useState('')
   const [paid, setPaid] = useState('')
@@ -928,6 +917,7 @@ export default function NewBill({ toast }) {
         : 'Add Profit saved to sales and reports.')
       setAddProfitDescription('')
       setAddProfitAmount('')
+      setShowAddProfit(false)
     } catch (e) {
       toast(e.message, true)
     } finally {
@@ -989,36 +979,45 @@ export default function NewBill({ toast }) {
 
       <div className="page-title" style={{ marginTop: 8 }}>
         <span>Frames / Items</span>
-        <button type="button" className="btn btn-green btn-sm"
-          onClick={() => setFrames(p => [...p, emptyFrame()])}>
-          + Add Frame
-        </button>
+        <div className="btn-group">
+          <button type="button" className="btn btn-green btn-sm"
+            onClick={() => setFrames(p => [...p, emptyFrame()])}>
+            + Add Frame
+          </button>
+          <button type="button" className="btn btn-green btn-sm"
+            aria-expanded={showAddProfit}
+            onClick={() => setShowAddProfit(value => !value)}>
+            {showAddProfit ? 'Cancel Add Profit' : '+ Add Profit'}
+          </button>
+        </div>
       </div>
 
-      <div className="card" style={{ marginTop: 12 }}>
-        <div className="card-header">
-          <div>
-            <h3 style={{ margin: 0 }}>Add Profit</h3>
-            <small className="text-muted">Independent sale entry; it will not be added to this bill or assigned a bill number.</small>
+      {showAddProfit && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="card-header">
+            <div>
+              <h3 style={{ margin: 0 }}>Add Profit</h3>
+              <small className="text-muted">Independent sale entry; it will not be added to this bill or assigned a bill number.</small>
+            </div>
+          </div>
+          <div className="form-grid">
+            <div className="form-group">
+              <label>Description *</label>
+              <input value={addProfitDescription} onChange={e => setAddProfitDescription(e.target.value)} placeholder="Profit description" />
+            </div>
+            <div className="form-group">
+              <label>Amount (PKR) *</label>
+              <input type="number" value={addProfitAmount} onChange={e => setAddProfitAmount(e.target.value)} min="0.01" step="0.01" placeholder="0.00" />
+            </div>
+            <div className="form-group">
+              <label>&nbsp;</label>
+              <button type="button" className="btn btn-green" onClick={saveAddProfit} disabled={savingAddProfit}>
+                {savingAddProfit ? 'Saving…' : 'Save Add Profit'}
+              </button>
+            </div>
           </div>
         </div>
-        <div className="form-grid">
-          <div className="form-group">
-            <label>Description *</label>
-            <input value={addProfitDescription} onChange={e => setAddProfitDescription(e.target.value)} placeholder="Profit description" />
-          </div>
-          <div className="form-group">
-            <label>Amount (PKR) *</label>
-            <input type="number" value={addProfitAmount} onChange={e => setAddProfitAmount(e.target.value)} min="0.01" step="0.01" placeholder="0.00" />
-          </div>
-          <div className="form-group">
-            <label>&nbsp;</label>
-            <button type="button" className="btn btn-green" onClick={saveAddProfit} disabled={savingAddProfit}>
-              {savingAddProfit ? 'Saving…' : 'Save Add Profit'}
-            </button>
-          </div>
-        </div>
-      </div>
+      )}
 
       {frames.map((f, i) => (
         <FrameCard

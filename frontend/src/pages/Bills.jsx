@@ -99,7 +99,6 @@ export default function Bills({ toast }) {
             <select value={status} onChange={e => setStatus(e.target.value)}>
               <option value="">All</option>
               <option value="PAID">Paid</option>
-              <option value="PARTIAL">Partial</option>
               <option value="UNPAID">Unpaid</option>
             </select>
           </div>

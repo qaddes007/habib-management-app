@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { api, fmt } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
@@ -14,17 +14,28 @@ function ExpensePanel({ type, title, toast }) {
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today())
   const [cat, setCat] = useState('General')
-  const [categoryFilter, setCategoryFilter] = useState(type === 'all' ? 'All' : 'All')
+  const [categoryFilter, setCategoryFilter] = useState('All')
   const [editId, setEditId] = useState(null)
   const [editType, setEditType] = useState(null)
+  const requestId = useRef(0)
 
   const load = useCallback(() => {
+    const currentRequest = ++requestId.current
     api.listExpenses(type, from, to, categoryFilter)
-      .then(d => { setRows(d.data || []); setTotal(d.total || 0) })
-      .catch(e => toast(e.message, true))
+      .then(d => {
+        if (currentRequest !== requestId.current) return
+        setRows(d.data || [])
+        setTotal(d.total || 0)
+      })
+      .catch(e => {
+        if (currentRequest === requestId.current) toast(e.message, true)
+      })
   }, [type, from, to, categoryFilter])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    load()
+    return () => { requestId.current += 1 }
+  }, [load])
   useAutoRefresh(load)
 
   const resetForm = () => {

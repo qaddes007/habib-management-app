@@ -399,6 +399,24 @@ export function retryPendingChanges() {
   if (apiOnline) return syncPendingChanges();
 }
 
+function matchesBillStatus(bill, status) {
+  if (!status) return true;
+  if (status === 'UNPAID') return bill.payment_status === 'UNPAID' || bill.payment_status === 'PARTIAL';
+  return bill.payment_status === status;
+}
+
+function matchesExpenseCategory(expense, category) {
+  if (!category || category.toLowerCase() === 'all') return true;
+  const expenseCategory = String(
+    expense.category || (expense.expense_type === 'personal' ? 'Food' : 'General')
+  ).trim().toLowerCase();
+  const selectedCategory = category.trim().toLowerCase();
+  if (selectedCategory === 'others') return ['other', 'others'].includes(expenseCategory);
+  if (selectedCategory === 'utility bills') return ['utility bills', 'utilities'].includes(expenseCategory);
+  if (selectedCategory === 'material sheets') return ['material sheets', 'materials', 'material'].includes(expenseCategory);
+  return expenseCategory === selectedCategory;
+}
+
 function calculatePendingBill(operation, existingBill = null) {
   const payload = operation.body;
   const frames = (payload.frames || []).map((frame, index) => {
@@ -681,7 +699,7 @@ function addQueuedChanges(url, response) {
       const status = parsed.searchParams.get('status') || '';
       result.data = result.data.filter(bill =>
         (!search || `${bill.client_name} ${bill.client_phone} ${bill.sr_no}`.toLowerCase().includes(search)) &&
-        (!status || bill.payment_status === status)
+        matchesBillStatus(bill, status)
       );
       const visibleIds = new Set(result.data.map(bill => Number(bill.id)));
       const updatedBills = queue.filter(item => item.kind === 'bill_update')
@@ -694,11 +712,10 @@ function addQueuedChanges(url, response) {
         })
         .filter(bill => bill &&
           (!search || `${bill.client_name} ${bill.client_phone} ${bill.sr_no}`.toLowerCase().includes(search)) &&
-          (!status || bill.payment_status === status));
+          matchesBillStatus(bill, status));
       const additions = pendingBills().filter(bill => {
         if (search && !`${bill.client_name} ${bill.client_phone} ${bill.sr_no}`.toLowerCase().includes(search)) return false;
-        if (status && bill.payment_status !== status) return false;
-        return true;
+        return matchesBillStatus(bill, status);
       });
       const visibleServerBillCount = result.data.length;
       result.data = [...additions, ...updatedBills, ...result.data];
@@ -714,9 +731,10 @@ function addQueuedChanges(url, response) {
     const type = parsed.searchParams.get('type') || 'business';
     const from = parsed.searchParams.get('from') || '';
     const to = parsed.searchParams.get('to') || '';
+    const category = parsed.searchParams.get('category') || 'All';
     const isType = operation => {
       const operationType = apiUrl(operation.url).searchParams.get('type') || 'business';
-      return operationType === type;
+      return type === 'all' || operationType === type;
     };
     const updatedRows = result.data
       .filter(row => !queue.some(item =>
@@ -764,7 +782,8 @@ function addQueuedChanges(url, response) {
       .filter(item => item.kind === 'expense_delete' && isType(item))
       .map(item => resolveOfflineRecordId('expense', item.body.id)));
     const visibleAdditions = additions.filter(row => !pendingDeletes.has(Number(row.id)));
-    result.data = [...visibleAdditions, ...queuedUpdates, ...updatedRows];
+    result.data = [...visibleAdditions, ...queuedUpdates, ...updatedRows]
+      .filter(row => matchesExpenseCategory(row, category));
     result.total = result.data.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   }
 
@@ -1140,10 +1159,22 @@ function getOfflineListFallback(url) {
   }
 
   const data = [...rowsById.values()];
+  const search = (requested.searchParams.get('search') || '').toLowerCase();
+  const status = requested.searchParams.get('status') || '';
+  const category = requested.searchParams.get('category') || 'All';
+  const filteredData = isBillsList
+    ? data.filter(bill =>
+      (!search || `${bill.client_name} ${bill.client_phone} ${bill.sr_no}`.toLowerCase().includes(search)) &&
+      matchesBillStatus(bill, status))
+    : isExpenseList
+      ? data.filter(expense => matchesExpenseCategory(expense, category))
+      : data;
   return {
     success: true,
-    data,
-    total: isBillsList ? data.length : data.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+    data: filteredData,
+    total: isBillsList
+      ? filteredData.length
+      : filteredData.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
     page: Number(requested.searchParams.get('page')) || 1,
   };
 }

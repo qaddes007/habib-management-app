@@ -55,9 +55,11 @@ try {
                     $params[] = "%$search%";
                     $params[] = "%$search%";
                 }
-                if (in_array($status, ['PAID', 'PARTIAL', 'UNPAID'])) {
+                if ($status === 'PAID') {
                     $where[] = 'payment_status = ?';
-                    $params[] = $status;
+                    $params[] = 'PAID';
+                } elseif ($status === 'UNPAID') {
+                    $where[] = "payment_status IN ('UNPAID', 'PARTIAL')";
                 }
                 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
