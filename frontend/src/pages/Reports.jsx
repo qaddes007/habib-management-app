@@ -32,11 +32,28 @@ function monthsForYear(year) {
 }
 
 const ALL_CAT_KEYS = ['cnc_only', 'cnc_pipe', 'fancy', 'sheet_sale', 'only_cutting', 'pipe_grill', 'bending_sheet', 'bending_only']
+const STOCK_MATERIAL_ORDER = ['GP', 'MS-CNC', 'SS-CNC', 'SG-CNC']
+
+function sheetArea(size) {
+  const [width, length] = String(size || '').split(/[xX]/).map(Number)
+  return width > 0 && length > 0 ? width * length : 0
+}
+
+function normalizeExpenseCategory(category, fallback = 'General') {
+  const value = String(category || fallback).trim()
+  if (/^utilities$/i.test(value)) return 'Utility Bills'
+  if (/^other$/i.test(value)) return 'Others'
+  if (/^materials?$/i.test(value)) return 'Material Sheets'
+  return value || fallback
+}
 
 export default function Reports({ toast }) {
   const [data, setData] = useState(null)
   const [businessExpenseRows, setBusinessExpenseRows] = useState([])
   const [foodExpenseRows, setFoodExpenseRows] = useState([])
+  const [stockHistory, setStockHistory] = useState([])
+  const [stockHistoryLoading, setStockHistoryLoading] = useState(true)
+  const [stockHistoryError, setStockHistoryError] = useState('')
   const [period, setPeriod] = useState('daily')
   const [selectedYear, setSelectedYear] = useState('')
   // empty set = show all categories
@@ -68,6 +85,23 @@ export default function Reports({ toast }) {
     return () => { active = false }
   }, [data?.from, data?.to, toast])
 
+  useEffect(() => {
+    let active = true
+    setStockHistoryLoading(true)
+    setStockHistoryError('')
+    api.listStockHistory()
+      .then(result => {
+        if (active) setStockHistory(result.data || [])
+      })
+      .catch(e => {
+        if (!active) return
+        setStockHistoryError(e.message)
+        toast(e.message, true)
+      })
+      .finally(() => { if (active) setStockHistoryLoading(false) })
+    return () => { active = false }
+  }, [period, toast])
+
   const toggleCat = (key) => {
     setSelectedCats(prev => {
       if (prev.includes(key)) return prev.filter(k => k !== key)
@@ -82,8 +116,8 @@ export default function Reports({ toast }) {
   const r = data.revenue || {}
   const previousProfit = Number(data.month_profits?.[0]?.profit) || 0
   const currentMonthReceived = Number(data.current_month_received) || 0
-  const currentMonthProfit = Number(data.current_month_profit) || 0
   const grandTotal = previousProfit + currentMonthReceived
+  const currentMonthProfit = grandTotal - (Number(data.current_month_expenses) || 0)
 
   const byCatAll = data.by_category || []
   const byCat = hasCatFilter
@@ -103,6 +137,109 @@ export default function Reports({ toast }) {
   const billLinkedPersonalTotal = Number(r.bill_personal) || 0
   const addProfitEntries = data.add_profit_entries || []
   const addProfitTotal = addProfitEntries.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
+  const expenseCategoryTotals = new Map()
+  businessExpenseRows.forEach(expense => {
+    const category = normalizeExpenseCategory(expense.category)
+    const total = expenseCategoryTotals.get(category) || { amount: 0, entries: 0 }
+    total.amount += Number(expense.amount) || 0
+    total.entries += 1
+    expenseCategoryTotals.set(category, total)
+  })
+  foodExpenseRows.forEach(expense => {
+    const category = normalizeExpenseCategory(expense.category, 'Food')
+    const total = expenseCategoryTotals.get(category) || { amount: 0, entries: 0 }
+    total.amount += Number(expense.amount) || 0
+    total.entries += 1
+    expenseCategoryTotals.set(category, total)
+  })
+  if (billLinkedPersonalTotal > 0) {
+    const category = 'Bill-linked personal costs'
+    const total = expenseCategoryTotals.get(category) || { amount: 0, entries: 0 }
+    total.amount += billLinkedPersonalTotal
+    expenseCategoryTotals.set(
+      category,
+      { ...total, entries: null }
+    )
+  }
+  const expenseCategoryRows = [...expenseCategoryTotals.entries()]
+    .map(([category, total]) => ({ category, ...total }))
+    .sort((a, b) => a.category.localeCompare(b.category))
+  const expenseGrandTotal =
+    Number(data.business_expenses || 0) +
+    Number(data.personal_expenses || 0) +
+    billLinkedPersonalTotal
+
+  const stockPositionRows = (data.stock || []).map(stock => {
+    const movements = stockHistory.filter(log => Number(log.stock_id) === Number(stock.id))
+    const billNetChanges = new Map()
+    let otherPeriodChanges = 0
+    movements.forEach(log => {
+      const billId = Number(log.bill_id) || 0
+      const movementDate = String(billId > 0
+        ? log.bill_created_at || log.created_at || ''
+        : log.created_at || '').slice(0, 10)
+      if (movementDate < data.from || movementDate > data.to) return
+      const change = Number(log.change_qty) || 0
+      if (billId > 0) billNetChanges.set(billId, (billNetChanges.get(billId) || 0) + change)
+      else otherPeriodChanges += change
+    })
+    const usedSheets = [...billNetChanges.values()]
+      .reduce((sum, change) => sum + Math.max(0, -change), 0)
+    const periodNetChange = otherPeriodChanges + [...billNetChanges.values()].reduce((sum, change) => sum + change, 0)
+    const currentSheets = Number(stock.quantity) || 0
+    const kgPerSheet = Number(stock.kg_per_sheet) || 0
+    const areaPerSheet = sheetArea(stock.sheet_size)
+    const startingSheets = currentSheets - periodNetChange
+    const values = (sheets) => ({
+      sheets,
+      kg: sheets * kgPerSheet,
+      area: sheets * areaPerSheet,
+    })
+    return {
+      material: stock.material || 'Other',
+      gauge: stock.gauge || '—',
+      size: stock.sheet_size || '—',
+      starting: values(startingSheets),
+      used: values(usedSheets),
+      current: values(currentSheets),
+    }
+  }).sort((a, b) =>
+    (STOCK_MATERIAL_ORDER.indexOf(a.material) < 0 ? 99 : STOCK_MATERIAL_ORDER.indexOf(a.material)) -
+      (STOCK_MATERIAL_ORDER.indexOf(b.material) < 0 ? 99 : STOCK_MATERIAL_ORDER.indexOf(b.material)) ||
+    a.material.localeCompare(b.material) ||
+    a.gauge.localeCompare(b.gauge, undefined, { numeric: true }) ||
+    a.size.localeCompare(b.size, undefined, { numeric: true })
+  )
+  const stockByMaterial = [...new Set(stockPositionRows.map(row => row.material))]
+    .map(material => ({
+      material,
+      rows: stockPositionRows.filter(row => row.material === material),
+    }))
+  const stockPositionTotals = stockPositionRows.reduce((totals, row) => {
+    ['starting', 'used', 'current'].forEach(key => {
+      totals[key].sheets += row[key].sheets
+      totals[key].kg += row[key].kg
+      totals[key].area += row[key].area
+    })
+    return totals
+  }, {
+    starting: { sheets: 0, kg: 0, area: 0 },
+    used: { sheets: 0, kg: 0, area: 0 },
+    current: { sheets: 0, kg: 0, area: 0 },
+  })
+
+  const stockGroupTotals = rows => rows.reduce((totals, row) => {
+    ['starting', 'used', 'current'].forEach(key => {
+      totals[key].sheets += row[key].sheets
+      totals[key].kg += row[key].kg
+      totals[key].area += row[key].area
+    })
+    return totals
+  }, {
+    starting: { sheets: 0, kg: 0, area: 0 },
+    used: { sheets: 0, kg: 0, area: 0 },
+    current: { sheets: 0, kg: 0, area: 0 },
+  })
 
   const shareSummaryWA = () => {
     const periodLabel = /^\d{4}-\d{2}$/.test(period)
@@ -123,7 +260,6 @@ export default function Reports({ toast }) {
       `Unpaid (All Time): PKR ${Number(data.all_time_remaining || 0).toLocaleString('en-PK')}`,
       `Business Expenses: PKR ${Number(data.business_expenses || 0).toLocaleString('en-PK')}`,
       `Food Exp: PKR ${Number(data.personal_expenses || 0).toLocaleString('en-PK')}`,
-      `Selected Period Profit: *PKR ${Number(data.profit || 0).toLocaleString('en-PK')}*`,
       '------------------------',
       '*Overall Profit Summary:*',
       `Previous Profit: PKR ${previousProfit.toLocaleString('en-PK')}`,
@@ -259,25 +395,113 @@ export default function Reports({ toast }) {
         <div className="stat-card red"><div className="label">Unpaid (All Time)</div><div className="value">{fmt(data.all_time_remaining)}</div></div>
         <div className="stat-card"><div className="label">Expenses</div><div className="value">{fmt(data.business_expenses)}</div></div>
         <div className="stat-card"><div className="label">Food Expenses</div><div className="value">{fmt(data.personal_expenses)}</div></div>
-        <div className="stat-card green"><div className="label">Selected Period Profit</div><div className="value">{fmt(data.profit)}</div></div>
       </div>
 
       <div className="card print-statement">
         <div className="card-header"><h3>Expense Summary</h3></div>
         <table>
-          <thead><tr><th>Expense Type</th><th>Entries</th><th>Total</th></tr></thead>
+          <thead><tr><th>Category</th><th>Entries</th><th>Total</th></tr></thead>
           <tbody>
-            <tr><td>Business Expenses</td><td>{businessExpenseRows.length}</td><td>{fmt(data.business_expenses)}</td></tr>
-            <tr><td>Food Expenses (logged)</td><td>{foodExpenseRows.length}</td><td>{fmt(loggedFoodExpenseTotal)}</td></tr>
-            <tr><td>Bill-linked personal costs</td><td>—</td><td>{fmt(billLinkedPersonalTotal)}</td></tr>
-            <tr><td>Food Expenses Total</td><td>{foodExpenseRows.length}</td><td>{fmt(data.personal_expenses)}</td></tr>
+            {expenseCategoryRows.map(row => (
+              <tr key={row.category}>
+                <td>{row.category}</td>
+                <td>{row.entries ?? '—'}</td>
+                <td>{fmt(row.amount)}</td>
+              </tr>
+            ))}
+            {!expenseCategoryRows.length && <tr><td colSpan={3} className="empty-state">No expenses in this period</td></tr>}
             <tr className="statement-total">
-              <td>Total Expenses</td>
-              <td>{businessExpenseRows.length + foodExpenseRows.length}</td>
-              <td>{fmt(Number(data.business_expenses || 0) + Number(data.personal_expenses || 0))}</td>
+              <td colSpan={2}>GRAND TOTAL EXPENSES</td>
+              <td>{fmt(expenseGrandTotal)}</td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div className="card print-statement">
+        <div className="card-header">
+          <div>
+            <h3 style={{ margin: 0 }}>Stock Position by Material</h3>
+            <small className="text-muted">Starting stock, stock used, and current stock for {data.from} to {data.to}</small>
+          </div>
+        </div>
+        {stockHistoryLoading ? (
+          <p className="text-muted">Loading stock movement history…</p>
+        ) : stockHistoryError ? (
+          <p className="text-muted">Stock movement history is unavailable, so opening stock and usage totals cannot be calculated.</p>
+        ) : !stockByMaterial.length ? (
+          <p className="empty-state">No stock entries found.</p>
+        ) : (
+          <>
+            {stockByMaterial.map(group => {
+              const totals = stockGroupTotals(group.rows)
+              return (
+                <div key={group.material} style={{ marginBottom: 16 }}>
+                  <h4 style={{ margin: '8px 0', color: 'var(--text-orange)' }}>{group.material}</h4>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th rowSpan={2}>Gauge</th>
+                          <th rowSpan={2}>Sheet Size</th>
+                          <th colSpan={3}>Starting Stock</th>
+                          <th colSpan={3}>Stock Used</th>
+                          <th colSpan={3}>Current Stock</th>
+                        </tr>
+                        <tr>
+                          <th>Sheets</th><th>Kg</th><th>Sq Ft</th>
+                          <th>Sheets</th><th>Kg</th><th>Sq Ft</th>
+                          <th>Sheets</th><th>Kg</th><th>Sq Ft</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.rows.map((row, index) => (
+                          <tr key={`${row.gauge}-${row.size}-${index}`}>
+                            <td>{row.gauge}</td>
+                            <td>{row.size}</td>
+                            <td>{row.starting.sheets.toFixed(2)}</td>
+                            <td>{row.starting.kg.toFixed(2)}</td>
+                            <td>{row.starting.area.toFixed(2)}</td>
+                            <td>{row.used.sheets.toFixed(2)}</td>
+                            <td>{row.used.kg.toFixed(2)}</td>
+                            <td>{row.used.area.toFixed(2)}</td>
+                            <td>{row.current.sheets.toFixed(2)}</td>
+                            <td>{row.current.kg.toFixed(2)}</td>
+                            <td>{row.current.area.toFixed(2)}</td>
+                          </tr>
+                        ))}
+                        <tr className="statement-total">
+                          <td colSpan={2}>{group.material} TOTAL</td>
+                          <td>{totals.starting.sheets.toFixed(2)}</td>
+                          <td>{totals.starting.kg.toFixed(2)}</td>
+                          <td>{totals.starting.area.toFixed(2)}</td>
+                          <td>{totals.used.sheets.toFixed(2)}</td>
+                          <td>{totals.used.kg.toFixed(2)}</td>
+                          <td>{totals.used.area.toFixed(2)}</td>
+                          <td>{totals.current.sheets.toFixed(2)}</td>
+                          <td>{totals.current.kg.toFixed(2)}</td>
+                          <td>{totals.current.area.toFixed(2)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )
+            })}
+            <div className="table-wrap">
+              <table>
+                <tbody>
+                  <tr className="statement-total">
+                    <td>GRAND TOTAL</td>
+                    <td>Starting: {stockPositionTotals.starting.sheets.toFixed(2)} sheets · {stockPositionTotals.starting.kg.toFixed(2)} Kg · {stockPositionTotals.starting.area.toFixed(2)} Sq Ft</td>
+                    <td>Used: {stockPositionTotals.used.sheets.toFixed(2)} sheets · {stockPositionTotals.used.kg.toFixed(2)} Kg · {stockPositionTotals.used.area.toFixed(2)} Sq Ft</td>
+                    <td>Current: {stockPositionTotals.current.sheets.toFixed(2)} sheets · {stockPositionTotals.current.kg.toFixed(2)} Kg · {stockPositionTotals.current.area.toFixed(2)} Sq Ft</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="card print-statement">

@@ -112,7 +112,7 @@ export default function Dashboard({ toast }) {
       let page = 1
       let total = 0
       do {
-        const result = await api.listBills({ status: 'DUE', page, limit: 100 })
+        const result = await api.listBills({ status: 'UNPAID', page, limit: 100 })
         allBills.push(...(result.data || []))
         total = Number(result.total) || 0
         page += 1

@@ -18,6 +18,7 @@ export default function Stock({ toast }) {
   const [tab, setTab] = useState('stock')
   const [rows, setRows] = useState([])
   const [stockHistory, setStockHistory] = useState([])
+  const [selectedStockHistoryDate, setSelectedStockHistoryDate] = useState('')
   const [usagePeriod, setUsagePeriod] = useState('monthly')
   const [report, setReport] = useState(null)
   const [form, setForm] = useState(emptyForm)
@@ -279,10 +280,22 @@ export default function Stock({ toast }) {
     return totals
   }, { openingSheets: 0, openingArea: 0, openingKg: 0, usedSheets: 0, usedArea: 0, usedKg: 0, currentSheets: 0, currentArea: 0, currentKg: 0 })
   const stockHistoryRows = stockHistory.filter(log =>
-    String(log.reason || '').startsWith('Stock add') && Number(log.change_qty) > 0 &&
-    (!filterMat || log.material === filterMat) &&
-    (!filterGauge || matchGauge(log.gauge, filterGauge))
+    String(log.reason || '').startsWith('Stock add') && Number(log.change_qty) > 0
   )
+  const stockHistoryDates = [...new Set(stockHistoryRows.map(entry => String(entry.created_at || '').slice(0, 10)).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a))
+  const selectedStockHistoryRows = stockHistoryRows.filter(entry =>
+    String(entry.created_at || '').slice(0, 10) === selectedStockHistoryDate
+  )
+  const selectedStockHistoryTotals = selectedStockHistoryRows.reduce((totals, entry) => {
+    const sheets = Number(entry.change_qty) || 0
+    const kgPerSheet = Number(entry.kg_per_sheet) || 0
+    const sheetArea = Number(entry.sheet_area) || SHEET_AREAS[entry.sheet_size] || 32
+    totals.sheets += sheets
+    totals.kg += sheets * kgPerSheet
+    totals.area += sheets * sheetArea
+    return totals
+  }, { sheets: 0, kg: 0, area: 0 })
 
   const shareStockWA = () => {
     const list = filtered.length ? filtered : rows
@@ -363,7 +376,10 @@ export default function Stock({ toast }) {
             color: '#1e3a8a',
             border: '1px solid #bfdbfe',
           }}
-          onClick={() => setTab('history')}
+          onClick={() => {
+            setSelectedStockHistoryDate('')
+            setTab('history')
+          }}
         >
           STOCK HISTORY
         </button>
@@ -510,14 +526,37 @@ export default function Stock({ toast }) {
       {tab === 'history' && (
         <div className="card print-statement">
           <div className="card-header"><h3>Stock Entry History</h3></div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Date &amp; Time</th><th>Material</th><th>Gauge</th><th>Size</th><th>Sheets Added</th><th>Weight</th><th>Area</th></tr>
-              </thead>
-              <tbody>
-                {stockHistoryRows.length === 0 && <tr><td colSpan={7} className="empty-state">No stock additions recorded</td></tr>}
-                {stockHistoryRows.map(entry => {
+          {stockHistoryRows.length === 0 ? (
+            <p className="empty-state">No stock additions recorded</p>
+          ) : (
+            <>
+              <div className="btn-group mb-2 no-print" style={{ flexWrap: 'wrap' }}>
+                {stockHistoryDates.map(date => (
+                  <button
+                    key={date}
+                    type="button"
+                    className={`btn btn-sm ${selectedStockHistoryDate === date ? 'btn-primary' : 'btn-ghost'}`}
+                    aria-pressed={selectedStockHistoryDate === date}
+                    onClick={() => setSelectedStockHistoryDate(date)}
+                  >
+                    {new Date(`${date}T00:00:00`).toLocaleDateString('en-PK')}
+                  </button>
+                ))}
+              </div>
+              {selectedStockHistoryDate ? (
+                <>
+                  <div className="stock-summary-grid mb-2">
+                    <div className="stock-summary-item"><strong>Sheets Added</strong><span>{fmtNum(selectedStockHistoryTotals.sheets)}</span></div>
+                    <div className="stock-summary-item"><strong>Total Weight</strong><span>{fmtNum(selectedStockHistoryTotals.kg)} Kg</span></div>
+                    <div className="stock-summary-item"><strong>Total Area</strong><span>{fmtNum(selectedStockHistoryTotals.area)} Sq Ft</span></div>
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr><th>Date &amp; Time</th><th>Material</th><th>Gauge</th><th>Size</th><th>Sheets Added</th><th>Weight</th><th>Area</th></tr>
+                      </thead>
+                      <tbody>
+                        {selectedStockHistoryRows.map(entry => {
                   const sheets = Number(entry.change_qty) || 0
                   const kgPerSheet = Number(entry.kg_per_sheet) || 0
                   const sheetArea = Number(entry.sheet_area) || SHEET_AREAS[entry.sheet_size] || 32
@@ -533,9 +572,15 @@ export default function Stock({ toast }) {
                     </tr>
                   )
                 })}
-              </tbody>
-            </table>
-          </div>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <p className="text-muted">Select a date to view the sheets, weight, and area entered.</p>
+              )}
+            </>
+          )}
         </div>
       )}
 
