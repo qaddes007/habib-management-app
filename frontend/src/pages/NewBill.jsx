@@ -309,15 +309,15 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
           <>
             <div className="form-group">
               <label>Material</label>
-              <MaterialSelect value={frame.material} onChange={v => set('material', v)} customValue={frame.custom_material} onCustomChange={v => set('custom_material', v)} />
+              <input value={frame.material || ''} onChange={e => set('material', e.target.value)} placeholder="Enter material" />
             </div>
             <div className="form-group">
               <label>Gauge</label>
-              <GaugeSelect value={frame.gauge} list={CNC_GAUGES} onChange={v => onChange({ ...frame, gauge: v, cnc_gauge: v })} />
+              <input value={frame.gauge || ''} onChange={e => onChange({ ...frame, gauge: e.target.value, cnc_gauge: e.target.value })} placeholder="Enter gauge" />
             </div>
             <div className="form-group">
-              <label>Sheet Size</label>
-              <SheetSelect value={frame.sheet_size} onChange={v => set('sheet_size', v)} />
+              <label>Sheet Size Used</label>
+              <input value={frame.sheet_size || ''} onChange={e => set('sheet_size', e.target.value)} placeholder="Enter sheet size" />
             </div>
             <div className="form-group">
               <label>Total Price (PKR)</label>
@@ -541,20 +541,15 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
           <>
             <div className="form-group">
               <label>Material</label>
-              <MaterialSelect
-                value={frame.material}
-                onChange={v => set('material', v)}
-                customValue={frame.custom_material}
-                onCustomChange={v => set('custom_material', v)}
-              />
+              <input value={frame.material || ''} onChange={e => set('material', e.target.value)} placeholder="Enter material" />
             </div>
             <div className="form-group">
               <label>Gauge</label>
-              <GaugeSelect value={frame.gauge} list={CNC_GAUGES} onChange={v => onChange({ ...frame, gauge: v, cnc_gauge: v })} />
+              <input value={frame.gauge || ''} onChange={e => onChange({ ...frame, gauge: e.target.value, cnc_gauge: e.target.value })} placeholder="Enter gauge" />
             </div>
             <div className="form-group">
               <label>Sheet Size</label>
-              <SheetSelect value={frame.sheet_size} onChange={v => set('sheet_size', v)} />
+              <input value={frame.sheet_size || ''} onChange={e => set('sheet_size', e.target.value)} placeholder="Enter sheet size" />
             </div>
             <div className="form-group">
               <label>Rate per Bend</label>
