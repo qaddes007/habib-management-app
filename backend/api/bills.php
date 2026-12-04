@@ -202,12 +202,14 @@ try {
                 }
 
                 if ($isUpdate) {
-                    $existingBill = $db->prepare('SELECT id FROM bills WHERE id=? FOR UPDATE');
+                    $existingBill = $db->prepare('SELECT id, paid_amount FROM bills WHERE id=? FOR UPDATE');
                     $existingBill->execute([$billId]);
-                    if (!$existingBill->fetch()) {
+                    $existing = $existingBill->fetch();
+                    if (!$existing) {
                         $db->rollBack();
                         jsonResponse(['error' => 'Bill not found'], 404);
                     }
+                    $previousPaidAmount = (float)$existing['paid_amount'];
                     // Refund stock first
                     refundStockForBill($db, $billId);
 
@@ -328,10 +330,10 @@ try {
                 // Consume stock for material-backed frame categories
                 consumeStockForBill($db, $billId);
 
-                // If update and paid changed, add payment history entry
-                if ($isUpdate && isset($input['new_payment']) && (float)$input['new_payment'] > 0) {
+                // Record increases as payments received now, not on the original bill date.
+                if ($isUpdate && $paid > $previousPaidAmount) {
                     $db->prepare('INSERT INTO payment_history (bill_id, amount, note) VALUES (?,?,?)')
-                       ->execute([$billId, (float)$input['new_payment'], $input['payment_note'] ?? 'Payment']);
+                       ->execute([$billId, $paid - $previousPaidAmount, $input['payment_note'] ?? 'Payment']);
                 }
 
                 bumpDataChangeToken($db);

@@ -1207,3 +1207,86 @@ input:focus, select:focus, textarea:focus {
     object-fit: contain !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 7mm;
+  }
+
+  .reports-page {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    column-count: 2;
+    column-gap: 7mm;
+    column-fill: auto;
+    font-size: 7pt !important;
+    line-height: 1.15 !important;
+  }
+
+  .reports-page .page-title,
+  .reports-page .text-muted,
+  .reports-page .card,
+  .reports-page .stats-bar,
+  .reports-page .grid-2 {
+    break-inside: avoid-column;
+  }
+
+  .reports-page .page-title > .btn-group,
+  .reports-page .no-print,
+  .reports-page .btn {
+    display: none !important;
+  }
+
+  .reports-page .stats-bar,
+  .reports-page .grid-2,
+  .reports-page .report-expense-details {
+    display: block !important;
+  }
+
+  .reports-page .stat-card {
+    display: inline-block !important;
+    vertical-align: top;
+    width: calc(50% - 3mm) !important;
+    margin: 0 1mm 2mm 0 !important;
+    padding: 2mm !important;
+    border: 0.5pt solid #777 !important;
+  }
+
+  .reports-page .card {
+    margin: 0 0 3mm !important;
+    padding: 2mm !important;
+    border: 0.5pt solid #777 !important;
+    border-radius: 0 !important;
+  }
+
+  .reports-page .card-header {
+    margin-bottom: 1mm !important;
+    padding-bottom: 1mm !important;
+  }
+
+  .reports-page h3,
+  .reports-page h4 {
+    font-size: 8pt !important;
+    margin: 0 0 1mm !important;
+  }
+
+  .reports-page table {
+    width: 100% !important;
+    font-size: 5.5pt !important;
+    line-height: 1.1 !important;
+  }
+
+  .reports-page th,
+  .reports-page td {
+    padding: 1mm !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .reports-page tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

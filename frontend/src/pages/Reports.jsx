@@ -254,9 +254,7 @@ export default function Reports({ toast }) {
       `Period: ${periodLabel}` + (data.from && data.to ? ` (${data.from} → ${data.to})` : ''),
       '------------------------',
       `Bills: ${r.bill_count ?? 0}`,
-      `Sale: PKR ${Number(r.gross_total || 0).toLocaleString('en-PK')}`,
       `Add Profit: PKR ${addProfitTotal.toLocaleString('en-PK')}`,
-      `Paid: PKR ${Number(r.total_paid || 0).toLocaleString('en-PK')}`,
       `Unpaid (All Time): PKR ${Number(data.all_time_remaining || 0).toLocaleString('en-PK')}`,
       `Business Expenses: PKR ${Number(data.business_expenses || 0).toLocaleString('en-PK')}`,
       `Food Exp: PKR ${Number(data.personal_expenses || 0).toLocaleString('en-PK')}`,
@@ -299,7 +297,7 @@ export default function Reports({ toast }) {
   }
 
   return (
-    <div className="container">
+    <div className="container reports-page">
       <div className="page-title">
         <span>📈 Reports & Summary</span>
         <div className="btn-group" style={{ flexWrap: 'wrap' }}>
@@ -390,8 +388,6 @@ export default function Reports({ toast }) {
 
       <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16 }}>
         <div className="stat-card"><div className="label">Bills</div><div className="value">{r.bill_count ?? 0}</div></div>
-        <div className="stat-card"><div className="label">Sale</div><div className="value">{fmt(r.gross_total)}</div></div>
-        <div className="stat-card green"><div className="label">Paid</div><div className="value">{fmt(r.total_paid)}</div></div>
         <div className="stat-card red"><div className="label">Unpaid (All Time)</div><div className="value">{fmt(data.all_time_remaining)}</div></div>
         <div className="stat-card"><div className="label">Expenses</div><div className="value">{fmt(data.business_expenses)}</div></div>
         <div className="stat-card"><div className="label">Food Expenses</div><div className="value">{fmt(data.personal_expenses)}</div></div>

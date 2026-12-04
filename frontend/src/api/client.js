@@ -1048,15 +1048,29 @@ function addQueuedChanges(url, response) {
     )) {
       const billId = Number(payment.body.bill_id);
       const bill = getCachedBill(billId);
-      if (!bill || !inPeriod(bill.created_at)) continue;
+      if (!bill) continue;
       const amount = Number(payment.body.amount) || 0;
+      const receivedAt = payment.queuedAt || '';
+      const receivedDate = new Date(receivedAt);
+      if (inPeriod(receivedAt)) {
+        add('total_paid', amount);
+        result.profit = (Number(result.profit) || 0) + amount;
+      }
+      if (
+        !Number.isNaN(receivedDate.getTime()) &&
+        receivedDate.getFullYear() === now.getFullYear() &&
+        receivedDate.getMonth() === now.getMonth()
+      ) {
+        result.current_month_received = (Number(result.current_month_received) || 0) + amount;
+        result.current_month_profit = (Number(result.current_month_profit) || 0) + amount;
+      }
       const alreadyQueued = remainingByBill.get(billId) || 0;
       const remaining = Math.max(0, (Number(bill.remaining_balance) || 0) - alreadyQueued);
       const applied = Math.min(amount, remaining);
       remainingByBill.set(billId, alreadyQueued + applied);
-      add('total_paid', amount);
+      result.all_time_remaining = Math.max(0, (Number(result.all_time_remaining) || 0) - applied);
+      if (!inPeriod(bill.created_at)) continue;
       result.revenue.total_remaining = Math.max(0, (Number(result.revenue.total_remaining) || 0) - applied);
-      result.profit = (Number(result.profit) || 0) + amount;
 
       const client = (result.by_client || []).find(row => row.client_name === bill.client_name);
       if (client) {
