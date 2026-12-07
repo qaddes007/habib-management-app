@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS bill_frames (
     length DECIMAL(10,3) DEFAULT 0,
     rate DECIMAL(12,2) DEFAULT 0,
     direct_price DECIMAL(12,2) DEFAULT 0,
-    area DECIMAL(12,3) DEFAULT 0,
+    area DECIMAL(12,4) DEFAULT 0,
     total DECIMAL(12,2) DEFAULT 0,
     extra_item_name VARCHAR(255),
     extra_item_price DECIMAL(12,2) DEFAULT 0,
@@ -158,8 +158,8 @@ CREATE TABLE IF NOT EXISTS sheet_stock (
     id INT AUTO_INCREMENT PRIMARY KEY,
     material VARCHAR(100) NOT NULL,          -- MS-CNC, SS-CNC, SG-CNC, GP
     gauge VARCHAR(50) NOT NULL,               -- e.g. 12 Gauge
-    sheet_size VARCHAR(20) NOT NULL,          -- 4x8, 5x8, 4x10, 5x10
-    quantity DECIMAL(10,2) DEFAULT 0,         -- number of sheets
+    sheet_size VARCHAR(20) NOT NULL,          -- 4x7, 5x7, 4x8, 5x8, 4x10, 5x10
+    quantity DECIMAL(12,4) DEFAULT 0,         -- number of sheets
     kg_per_sheet DECIMAL(10,2) DEFAULT 0,
     notes TEXT,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS stock_log (
     id INT AUTO_INCREMENT PRIMARY KEY,
     stock_id INT,
     bill_id INT NULL,
-    change_qty DECIMAL(10,2) NOT NULL,       -- negative = consumed, positive = added/refund
+    change_qty DECIMAL(12,4) NOT NULL,       -- negative = consumed, positive = added/refund
     reason VARCHAR(255),
     material VARCHAR(100) NULL,
     gauge VARCHAR(50) NULL,

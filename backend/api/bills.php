@@ -11,6 +11,26 @@ set_exception_handler(function($e) {
 });
 
 $db = getDB();
+
+$stockPrecision = $db->query("
+    SELECT TABLE_NAME, COLUMN_NAME, NUMERIC_SCALE
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND ((TABLE_NAME = 'sheet_stock' AND COLUMN_NAME = 'quantity')
+        OR (TABLE_NAME = 'stock_log' AND COLUMN_NAME = 'change_qty')
+        OR (TABLE_NAME = 'bill_frames' AND COLUMN_NAME = 'area'))
+")->fetchAll(PDO::FETCH_ASSOC);
+foreach ($stockPrecision as $column) {
+    if ((int)$column['NUMERIC_SCALE'] >= 4) continue;
+    if ($column['TABLE_NAME'] === 'sheet_stock') {
+        $db->exec('ALTER TABLE sheet_stock MODIFY quantity DECIMAL(12,4) DEFAULT 0');
+    } elseif ($column['TABLE_NAME'] === 'stock_log') {
+        $db->exec('ALTER TABLE stock_log MODIFY change_qty DECIMAL(12,4) NOT NULL');
+    } elseif ($column['TABLE_NAME'] === 'bill_frames') {
+        $db->exec('ALTER TABLE bill_frames MODIFY area DECIMAL(12,4) DEFAULT 0');
+    }
+}
+
 function normalizeSheetSizeValue(string $size): string {
     return strtolower((string)preg_replace('/\s+/', '', trim($size)));
 }
@@ -276,12 +296,16 @@ try {
                         $area = 0;
                         $total = $dp + $extra;
                     } elseif ($cat === 'bending_only') {
-                        $sheetAreaMap = ['4x7' => 28.0, '5x7' => 35.0, '4x8' => 32.0, '5x8' => 40.0, '4x10' => 40.0, '5x10' => 50.0];
                         $sheetSize = (string)($f['sheet_size'] ?? '4x8');
-                        $customSize = preg_match('/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i', $sheetSize, $sizeMatch)
-                            ? (float)$sizeMatch[1] * (float)$sizeMatch[2]
-                            : 32.0;
-                        $area = ($sheetAreaMap[$sheetSize] ?? $customSize) * $pcs;
+                        $stockMaterial = normalizeSheetMaterial((string)($f['material'] ?? '')) ?? trim((string)($f['material'] ?? ''));
+                        $stockGauge = normalizeGaugeValue((string)($f['gauge'] ?? ''));
+                        $area = bendingSheetArea(
+                            $db,
+                            $stockMaterial,
+                            $stockGauge,
+                            $sheetSize,
+                            $bendCount
+                        );
                         $total = $bendTotal + $extra;
                     } elseif ($cat === 'bending_sheet') {
                         $area = 0;
@@ -457,7 +481,7 @@ function normalizeGaugeValue(?string $value): string {
 }
 
 function consumeStockForBill(PDO $db, int $billId): void {
-    $stmt = $db->prepare("SELECT * FROM bill_frames WHERE bill_id=? AND bill_category IN ('cnc_only','cnc_pipe','bending_only','sheet_sale')");
+    $stmt = $db->prepare("SELECT * FROM bill_frames WHERE bill_id=? AND bill_category IN ('cnc_only','cnc_pipe','fancy','bending_only','sheet_sale')");
     $stmt->execute([$billId]);
     $frames = $stmt->fetchAll();
 
@@ -466,7 +490,8 @@ function consumeStockForBill(PDO $db, int $billId): void {
         $isBendingSheet = false;
         $isOnlyCutting = false;
         $isSheetSale = $f['bill_category'] === 'sheet_sale';
-        $raw = ($isBendingOnly || $isBendingSheet || $isOnlyCutting || $isSheetSale) ? $f['material'] : ($f['cnc_material'] ?: $f['material']);
+        $isFancy = $f['bill_category'] === 'fancy';
+        $raw = ($isBendingOnly || $isBendingSheet || $isOnlyCutting || $isSheetSale || $isFancy) ? $f['material'] : ($f['cnc_material'] ?: $f['material']);
         $mat = normalizeSheetMaterial((string)$raw);
         if (!$mat) continue; // skip pipe-only / unknown
 
@@ -481,12 +506,14 @@ function consumeStockForBill(PDO $db, int $billId): void {
         $size = $f['sheet_size'] ?: '4x8';
         $area = (float)$f['area'];
         $sheetAreas = ['4x7' => 28.0, '5x7' => 35.0, '4x8' => 32.0, '5x8' => 40.0, '4x10' => 40.0, '5x10' => 50.0];
-        $sheetArea = $sheetAreas[$size] ?? 32.0;
-        $sheetsNeeded = ($isSheetSale || $isBendingOnly)
+        $sheetArea = $sheetAreas[$size] ?? 0.0;
+        if ($sheetArea <= 0 && preg_match('/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i', $size, $sizeMatches)) {
+            $sheetArea = (float)$sizeMatches[1] * (float)$sizeMatches[2];
+        }
+        $sheetArea = $sheetArea > 0 ? $sheetArea : 32.0;
+        $sheetsNeeded = $isSheetSale
             ? max(0, (float)$f['pcs'])
-            : ($area > 0 ? round($area / $sheetArea, 2) : 0);
-
-        if ($sheetsNeeded <= 0) continue;
+            : ($area > 0 ? $area / $sheetArea : 0);
 
         if ($isBendingSheet || $isOnlyCutting) {
             $s = $db->query('SELECT * FROM sheet_stock');
@@ -508,6 +535,14 @@ function consumeStockForBill(PDO $db, int $billId): void {
         }
 
         if ($stock) {
+            if ($isBendingOnly) {
+                $kgPerSheet = (float)$stock['kg_per_sheet'];
+                $sheetsByWeight = $kgPerSheet > 0
+                    ? max(0, (float)$f['bend_count']) / $kgPerSheet
+                    : 0;
+                $sheetsNeeded = max(max(0, (float)$f['pcs']), $sheetsByWeight);
+            }
+            if ($sheetsNeeded <= 0) continue;
             $newQty = max(0, (float)$stock['quantity'] - $sheetsNeeded);
             $db->prepare('UPDATE sheet_stock SET quantity=? WHERE id=?')->execute([$newQty, $stock['id']]);
             $db->prepare('INSERT INTO stock_log (stock_id, bill_id, change_qty, reason) VALUES (?,?,?,?)')

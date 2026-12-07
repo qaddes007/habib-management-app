@@ -111,6 +111,21 @@ function getBendingArea(frame, stockRows) {
   return kgPerSheet > 0 ? (kgSold / kgPerSheet) * getSheetArea(size) : 0
 }
 
+function getBendingSheets(frame, stockRows) {
+  const material = frame.material === '+ Write Own' ? frame.custom_material : frame.material
+  const gauge = normalizeGaugeString(frame.gauge || '12 Gauge')
+  const size = frame.sheet_size || '4x8'
+  const stock = stockRows.find(entry =>
+    String(entry.material || '').trim() === String(material || '').trim() &&
+    normalizeGaugeString(entry.gauge || '12 Gauge') === gauge &&
+    String(entry.sheet_size || '4x8') === size
+  )
+  const kgPerSheet = Number(stock?.kg_per_sheet) || 0
+  const kgSold = Math.max(0, Number(frame.bend_count) || 0)
+  const sheetsByWeight = kgPerSheet > 0 ? kgSold / kgPerSheet : 0
+  return Math.max(Math.max(1, Number(frame.pcs) || 1), sheetsByWeight)
+}
+
 function isPresetGauge(value, list) {
   const norm = normalizeGaugeString(value)
   if (!norm) return true
@@ -739,14 +754,13 @@ export default function NewBill({ toast }) {
 
   const getFrameArea = (frame) => {
     if (frame.bill_category === 'bending_only') {
-      const pcs = Math.max(1, Number.parseInt(frame.pcs, 10) || 1)
-      return getSheetArea(frame.sheet_size) * pcs
+      return getBendingArea(frame, stockRows)
     }
     if (['bending_sheet', 'only_cutting'].includes(frame.bill_category)) return 0
+    if (frame.bill_category === 'fancy') return Math.max(0, Number(frame.width) || 0)
     const width = Number(frame.width) || 0
     const length = Number(frame.length) || 0
     const pcs = Math.max(1, Number.parseInt(frame.pcs, 10) || 1)
-    if (['fancy', 'bending_only'].includes(frame.bill_category)) return 0
     return width * length * pcs
   }
 
@@ -781,9 +795,11 @@ export default function NewBill({ toast }) {
     const size = frame.sheet_size || '4x8'
     const area = getFrameArea(frame)
     const sheetArea = getSheetArea(size) || 32
-    const neededSheets = frame.bill_category === 'sheet_sale' || frame.bill_category === 'bending_only'
+    const neededSheets = frame.bill_category === 'sheet_sale'
       ? Math.max(1, Number(frame.pcs) || 1)
-      : (area > 0 ? area / sheetArea : 0)
+      : frame.bill_category === 'bending_only'
+        ? getBendingSheets(frame, stockRows)
+        : (area > 0 ? area / sheetArea : 0)
     const currentQty = stockRows
       .filter(entry => String(entry.material || '').trim() === String(material).trim())
       .filter(entry => normalizeGaugeString(entry.gauge || '12 Gauge') === gauge)
@@ -795,9 +811,11 @@ export default function NewBill({ toast }) {
       .filter(item => String(item.sheet_size || '4x8') === String(size))
       .reduce((sum, item) => sum + (['bending_sheet', 'only_cutting'].includes(item.bill_category)
         ? 0
-        : item.bill_category === 'sheet_sale' || item.bill_category === 'bending_only'
+        : item.bill_category === 'sheet_sale'
           ? Math.max(1, Number(item.pcs) || 1)
-          : getFrameArea(item) / sheetArea), 0)
+          : item.bill_category === 'bending_only'
+            ? getBendingSheets(item, stockRows)
+            : getFrameArea(item) / sheetArea), 0)
     return {
       material,
       gauge,

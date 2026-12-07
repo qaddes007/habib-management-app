@@ -22,8 +22,27 @@ export default function Bills({ toast }) {
 
   const load = useCallback(() => {
     setLoading(true)
-    api.listBills({ search, status, limit: 100 })
-      .then(d => setBills(d.data || []))
+    Promise.all([
+      api.listBills({ search, status, limit: 100 }),
+      api.listAddProfit(),
+    ])
+      .then(([billResult, profitResult]) => {
+        const searchTerm = search.trim().toLowerCase()
+        const profits = (profitResult.data || [])
+          .filter(entry => !searchTerm || String(entry.description || '').toLowerCase().includes(searchTerm))
+          .filter(() => !status || status === 'PAID')
+          .map(entry => ({ ...entry, entry_type: 'add_profit' }))
+        const entries = [
+          ...(billResult.data || []).map(bill => ({ ...bill, entry_type: 'bill' })),
+          ...profits,
+        ].sort((a, b) => {
+          const dateA = a.entry_type === 'add_profit' ? a.profit_date : a.created_at
+          const dateB = b.entry_type === 'add_profit' ? b.profit_date : b.created_at
+          return String(dateB || '').localeCompare(String(dateA || '')) ||
+            String(b.created_at || '').localeCompare(String(a.created_at || ''))
+        })
+        setBills(entries)
+      })
       .catch(e => toast(e.message, true))
       .finally(() => setLoading(false))
   }, [search, status])
@@ -110,37 +129,44 @@ export default function Bills({ toast }) {
           <table>
             <thead>
               <tr>
-                <th>SR#</th><th>Client</th><th>Phone</th><th>Grand Total</th><th>Net Total</th>
+                <th>SR#</th><th>Client / Description</th><th>Phone</th><th>Grand Total</th><th>Net Total</th>
                 <th>Paid</th><th>Remaining</th><th>Status</th><th>Date</th><th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading && <tr><td colSpan={10} className="loading">Loading…</td></tr>}
               {!loading && bills.length === 0 && (
-                <tr><td colSpan={10} className="empty-state">No bills found</td></tr>
+                <tr><td colSpan={10} className="empty-state">No bills or Add Profit records found</td></tr>
               )}
               {bills.map(b => (
-                <tr key={b.id}>
+                <tr key={`${b.entry_type}-${b.id}`}>
                   <td>
-                    <strong>{b.pending ? 'PENDING' : `#${b.sr_no}`}</strong>
+                    <strong>{b.entry_type === 'add_profit' ? '—' : b.pending ? 'PENDING' : `#${b.sr_no}`}</strong>
                     {b.pending_changes && <span className="badge badge-unpaid" style={{ marginLeft: 8 }}>Pending sync</span>}
+                    {b.pending && b.entry_type === 'add_profit' && <span className="badge badge-unpaid" style={{ marginLeft: 8 }}>Pending sync</span>}
                   </td>
-                  <td>{b.client_name}</td>
-                  <td>{b.client_phone || '—'}</td>
-                  <td>{fmt(b.grand_total)}</td>
-                  <td>{fmt(b.net_total)}</td>
-                  <td>{fmt(b.paid_amount)}</td>
-                  <td>{fmt(b.remaining_balance)}</td>
-                  <td><StatusBadge status={b.payment_status} /></td>
-                  <td>{b.created_at?.slice(0, 16)}</td>
+                  <td>{b.entry_type === 'add_profit' ? `Add Profit — ${b.description}` : b.client_name}</td>
+                  <td>{b.entry_type === 'add_profit' ? '—' : b.client_phone || '—'}</td>
+                  <td>{fmt(b.entry_type === 'add_profit' ? b.amount : b.grand_total)}</td>
+                  <td>{fmt(b.entry_type === 'add_profit' ? b.amount : b.net_total)}</td>
+                  <td>{fmt(b.entry_type === 'add_profit' ? b.amount : b.paid_amount)}</td>
+                  <td>{b.entry_type === 'add_profit' ? '—' : fmt(b.remaining_balance)}</td>
+                  <td>{b.entry_type === 'add_profit'
+                    ? <span className="badge badge-paid">RECEIVED</span>
+                    : <StatusBadge status={b.payment_status} />}</td>
+                  <td>{(b.entry_type === 'add_profit' ? b.profit_date : b.created_at)?.slice(0, 16)}</td>
                   <td className="btn-group">
-                    <Link to={`/bills/${b.id}`} className="btn btn-blue btn-sm">View</Link>
-                    <Link to={`/edit-bill/${b.id}`} className="btn btn-orange btn-sm">Edit</Link>
-                    <button className="btn btn-purple btn-sm"
-                      onClick={() => openThermal(b.id)}>80mm</button>
-                    <button className="btn btn-wa btn-sm"
-                      onClick={() => shareBillWA(b.id)} title="Share on WhatsApp">WA Biz</button>
-                    <button className="btn btn-red btn-sm" onClick={() => del(b.id, b.sr_no)}>Del</button>
+                    {b.entry_type === 'bill' && (
+                      <>
+                        <Link to={`/bills/${b.id}`} className="btn btn-blue btn-sm">View</Link>
+                        <Link to={`/edit-bill/${b.id}`} className="btn btn-orange btn-sm">Edit</Link>
+                        <button className="btn btn-purple btn-sm"
+                          onClick={() => openThermal(b.id)}>80mm</button>
+                        <button className="btn btn-wa btn-sm"
+                          onClick={() => shareBillWA(b.id)} title="Share on WhatsApp">WA Biz</button>
+                        <button className="btn btn-red btn-sm" onClick={() => del(b.id, b.sr_no)}>Del</button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}

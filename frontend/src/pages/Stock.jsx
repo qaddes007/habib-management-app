@@ -2,9 +2,22 @@ import { useEffect, useState, useCallback } from 'react'
 import { api, fmtNum, shareWhatsApp, shareAsImage, CNC_GAUGES } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
-const SHEET_AREAS = { '4x8': 32, '5x8': 40, '4x10': 40, '5x10': 50 }
+const SHEET_AREAS = { '4x7': 28, '5x7': 35, '4x8': 32, '5x8': 40, '4x10': 40, '5x10': 50 }
 const MATERIALS = ['MS-CNC', 'SS-CNC', 'SG-CNC', 'GP']
-const SIZES = ['4x8', '5x8', '4x10', '5x10']
+const SIZES = ['4x7', '5x7', '4x8', '5x8', '4x10', '5x10']
+
+function getSheetArea(size) {
+  if (SHEET_AREAS[size]) return SHEET_AREAS[size]
+  const dimensions = String(size || '').match(/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i)
+  return dimensions ? Number(dimensions[1]) * Number(dimensions[2]) : 32
+}
+
+function fmtSheets(value) {
+  return Number(value || 0).toLocaleString('en-PK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  })
+}
 
 const emptyForm = {
   material: 'MS-CNC',
@@ -200,7 +213,7 @@ export default function Stock({ toast }) {
   let estKgUsed = 0
   filteredUsage.forEach(m => {
     const area = parseFloat(m.total_area) || 0
-    const sheetArea = SHEET_AREAS[m.sheet_size] || 32
+    const sheetArea = getSheetArea(m.sheet_size)
     const sheets = area / sheetArea
     const kgPer = findKgPerSheet(m.material, m.gauge, m.sheet_size)
     estKgUsed += sheets * kgPer
@@ -208,7 +221,7 @@ export default function Stock({ toast }) {
 
   const usageRows = filteredUsage.map(m => {
     const area = parseFloat(m.total_area) || 0
-    const sheetArea = SHEET_AREAS[m.sheet_size] || 32
+    const sheetArea = getSheetArea(m.sheet_size)
     const estSheets = area / sheetArea
     const kgPer = findKgPerSheet(m.material, m.gauge, m.sheet_size)
     const stockRemainSheets = findStockQty(m.material, m.gauge, m.sheet_size)
@@ -226,7 +239,7 @@ export default function Stock({ toast }) {
   })
   const stockTotals = filtered.reduce((totals, stock) => {
     const quantity = parseFloat(stock.quantity) || 0
-    const area = SHEET_AREAS[stock.sheet_size] || 32
+    const area = getSheetArea(stock.sheet_size)
     const kgPerSheet = parseFloat(stock.kg_per_sheet) || 0
     totals.sheets += quantity
     totals.kg += quantity * kgPerSheet
@@ -264,7 +277,7 @@ export default function Stock({ toast }) {
     })
     const usedSheets = [...billNetChanges.values()]
       .reduce((sum, change) => sum + Math.max(0, -change), 0)
-    const sheetArea = SHEET_AREAS[stock.sheet_size] || 32
+    const sheetArea = getSheetArea(stock.sheet_size)
     const kgPerSheet = Number(stock.kg_per_sheet) || 0
     const currentSheets = Number(stock.quantity) || 0
     const openingSheets = currentSheets + usedSheets
@@ -290,7 +303,7 @@ export default function Stock({ toast }) {
   const selectedStockHistoryTotals = selectedStockHistoryRows.reduce((totals, entry) => {
     const sheets = Number(entry.change_qty) || 0
     const kgPerSheet = Number(entry.kg_per_sheet) || 0
-    const sheetArea = Number(entry.sheet_area) || SHEET_AREAS[entry.sheet_size] || 32
+    const sheetArea = Number(entry.sheet_area) || getSheetArea(entry.sheet_size)
     totals.sheets += sheets
     totals.kg += sheets * kgPerSheet
     totals.area += sheets * sheetArea
@@ -352,7 +365,7 @@ export default function Stock({ toast }) {
         </div>
       </div>
       <p className="text-muted" style={{ marginTop: -10, marginBottom: 16, fontSize: '0.85rem' }}>
-        MS-CNC / SS-CNC / SG-CNC / GP: 4x8(32), 5x8(40), 4x10(40), 5x10(50) sq ft — stock name bill ke material se match hona chahiye
+        MS-CNC / SS-CNC / SG-CNC / GP: 4x7(28), 5x7(35), 4x8(32), 5x8(40), 4x10(40), 5x10(50) sq ft — stock name bill ke material se match hona chahiye
       </p>
 
       <div className="btn-group mb-2" style={{ width: '100%' }}>
@@ -446,7 +459,7 @@ export default function Stock({ toast }) {
               </div>
               <div className="form-group">
                 <label>Qty</label>
-                <input type="number" value={form.quantity} min="0" step="0.01"
+                <input type="number" value={form.quantity} min="0" step="0.0001"
                   onChange={e => setForm({ ...form, quantity: e.target.value })} />
               </div>
               <div className="form-group">
@@ -468,7 +481,7 @@ export default function Stock({ toast }) {
           <div className="card print-statement">
             <div className="card-header"><h3>Current Stock (newest first)</h3></div>
             <div className="stock-summary-grid mb-2">
-              <div className="stock-summary-item"><strong>Total Sheets</strong><span>{fmtNum(stockTotals.sheets)}</span></div>
+              <div className="stock-summary-item"><strong>Total Sheets</strong><span>{fmtSheets(stockTotals.sheets)}</span></div>
               <div className="stock-summary-item"><strong>Total Weight</strong><span>{fmtNum(stockTotals.kg)} Kg</span></div>
               <div className="stock-summary-item"><strong>Total Area</strong><span>{fmtNum(stockTotals.area)} Sq Ft</span></div>
             </div>
@@ -486,7 +499,7 @@ export default function Stock({ toast }) {
                     <tr><td colSpan={8} className="empty-state">No stock entries — add sheets above</td></tr>
                   )}
                   {filtered.map(s => {
-                    const area = SHEET_AREAS[s.sheet_size] || 32
+                    const area = getSheetArea(s.sheet_size)
                     const qty = parseFloat(s.quantity) || 0
                     const kg = parseFloat(s.kg_per_sheet) || 0
                     return (
@@ -494,7 +507,7 @@ export default function Stock({ toast }) {
                         <td>{s.material}{(s.pending || s.pending_changes) && <span className="badge badge-unpaid" style={{ marginLeft: 8 }}>Pending sync</span>}</td>
                         <td>{s.sheet_size}</td>
                         <td>{s.gauge}</td>
-                        <td><strong>{fmtNum(qty)}</strong></td>
+                        <td><strong>{fmtSheets(qty)}</strong></td>
                         <td>{fmtNum(kg)}</td>
                         <td>{fmtNum(qty * kg)}</td>
                         <td>{fmtNum(qty * area)}</td>
@@ -509,7 +522,7 @@ export default function Stock({ toast }) {
                   {!loading && filtered.length > 0 && (
                     <tr className="statement-total">
                       <td colSpan={3}>TOTAL ({filtered.length} entries)</td>
-                      <td>{fmtNum(stockTotals.sheets)}</td>
+                      <td>{fmtSheets(stockTotals.sheets)}</td>
                       <td>—</td>
                       <td>{fmtNum(stockTotals.kg)}</td>
                       <td>{fmtNum(stockTotals.area)}</td>
@@ -559,14 +572,14 @@ export default function Stock({ toast }) {
                         {selectedStockHistoryRows.map(entry => {
                   const sheets = Number(entry.change_qty) || 0
                   const kgPerSheet = Number(entry.kg_per_sheet) || 0
-                  const sheetArea = Number(entry.sheet_area) || SHEET_AREAS[entry.sheet_size] || 32
+                  const sheetArea = Number(entry.sheet_area) || getSheetArea(entry.sheet_size)
                   return (
                     <tr key={entry.id}>
                       <td>{entry.created_at ? new Date(String(entry.created_at).replace(' ', 'T')).toLocaleString('en-PK') : '—'}</td>
                       <td>{entry.material || '—'}</td>
                       <td>{entry.gauge || '—'}</td>
                       <td>{entry.sheet_size || '—'}</td>
-                      <td>{fmtNum(sheets)}</td>
+                      <td>{fmtSheets(sheets)}</td>
                       <td>{fmtNum(sheets * kgPerSheet)} Kg</td>
                       <td>{fmtNum(sheets * sheetArea)} Sq Ft</td>
                     </tr>
@@ -610,19 +623,19 @@ export default function Stock({ toast }) {
               <h3>Starting Stock</h3>
               <strong>{fmtNum(stockSnapshots.openingKg)} Kg</strong>
               <strong>{fmtNum(stockSnapshots.openingArea)} Sq Ft</strong>
-              <strong>{fmtNum(stockSnapshots.openingSheets)} Sheets</strong>
+              <strong>{fmtSheets(stockSnapshots.openingSheets)} Sheets</strong>
             </div>
             <div className="card stock-period-card">
               <h3>Stock Used</h3>
               <strong>{fmtNum(stockSnapshots.usedKg)} Kg</strong>
               <strong>{fmtNum(stockSnapshots.usedArea)} Sq Ft</strong>
-              <strong>{fmtNum(stockSnapshots.usedSheets)} Sheets</strong>
+              <strong>{fmtSheets(stockSnapshots.usedSheets)} Sheets</strong>
             </div>
             <div className="card stock-period-card">
               <h3>Current Stock</h3>
               <strong>{fmtNum(stockSnapshots.currentKg)} Kg</strong>
               <strong>{fmtNum(stockSnapshots.currentArea)} Sq Ft</strong>
-              <strong>{fmtNum(stockSnapshots.currentSheets)} Sheets</strong>
+              <strong>{fmtSheets(stockSnapshots.currentSheets)} Sheets</strong>
             </div>
           </div>
 
@@ -673,7 +686,7 @@ export default function Stock({ toast }) {
                         <td>{r.sheet_size}</td>
                         <td>{r.items}</td>
                         <td>{fmtNum(r.used_sqft)}</td>
-                        <td>{fmtNum(r.est_sheets)}</td>
+                        <td>{fmtSheets(r.est_sheets)}</td>
                         <td>{fmtNum(r.kg_used)}</td>
                         <td>{fmtNum(r.kg_per_sheet)}</td>
                         <td>{fmtNum(r.stock_remain_sqft)}</td>
@@ -684,7 +697,7 @@ export default function Stock({ toast }) {
                       <td colSpan={3}>TOTAL ({usageRows.length} materials)</td>
                       <td>{fmtNum(usageTotals.items)}</td>
                       <td>{fmtNum(usageTotals.area)}</td>
-                      <td>{fmtNum(usageTotals.sheets)}</td>
+                      <td>{fmtSheets(usageTotals.sheets)}</td>
                       <td>{fmtNum(usageTotals.kg)}</td>
                       <td>—</td>
                       <td>{fmtNum(usageTotals.stockArea)}</td>

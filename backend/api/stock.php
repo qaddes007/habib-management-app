@@ -57,7 +57,7 @@ try {
                            END) as total_area, COUNT(*) as item_count
                     FROM bill_frames bf
                     JOIN bills b ON b.id = bf.bill_id
-                    WHERE bf.bill_category IN ('cnc_only','cnc_pipe','bending_only','sheet_sale')
+                    WHERE bf.bill_category IN ('cnc_only','cnc_pipe','fancy','bending_only','sheet_sale')
                     GROUP BY bf.material, bf.cnc_material, bf.gauge, bf.cnc_gauge, bf.sheet_size
                 ");
                 jsonResponse(['success' => true, 'usage' => $stmt->fetchAll()]);

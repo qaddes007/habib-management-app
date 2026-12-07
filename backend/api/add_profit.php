@@ -8,20 +8,27 @@ ensureAddProfitEntriesTable($db);
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        $from = $_GET['from'] ?? date('Y-m-01');
-        $to = $_GET['to'] ?? date('Y-m-d');
+        $where = [];
+        $params = [];
+        if (isset($_GET['from']) && $_GET['from'] !== '') {
+            $where[] = 'profit_date >= ?';
+            $params[] = $_GET['from'];
+        }
+        if (isset($_GET['to']) && $_GET['to'] !== '') {
+            $where[] = 'profit_date <= ?';
+            $params[] = $_GET['to'];
+        }
+        $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
         $stmt = $db->prepare(
-            'SELECT id, description, amount, profit_date, created_at
+            "SELECT id, description, amount, profit_date, created_at
              FROM add_profit_entries
-             WHERE profit_date BETWEEN ? AND ?
-             ORDER BY profit_date DESC, id DESC'
+             $whereSql
+             ORDER BY profit_date DESC, id DESC"
         );
-        $stmt->execute([$from, $to]);
+        $stmt->execute($params);
         $entries = $stmt->fetchAll();
-        $totalStmt = $db->prepare(
-            'SELECT COALESCE(SUM(amount),0) FROM add_profit_entries WHERE profit_date BETWEEN ? AND ?'
-        );
-        $totalStmt->execute([$from, $to]);
+        $totalStmt = $db->prepare("SELECT COALESCE(SUM(amount),0) FROM add_profit_entries $whereSql");
+        $totalStmt->execute($params);
         jsonResponse(['success' => true, 'data' => $entries, 'total' => (float)$totalStmt->fetchColumn()]);
     }
 

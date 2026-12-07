@@ -417,18 +417,35 @@ function matchesExpenseCategory(expense, category) {
   return expenseCategory === selectedCategory;
 }
 
-function calculatePendingBill(operation, existingBill = null) {
+function calculatePendingBill(operation, existingBill = null, stockRows = getCachedStockRows()) {
   const payload = operation.body;
   const frames = (payload.frames || []).map((frame, index) => {
     const pcs = Math.max(1, Number.parseInt(frame.pcs, 10) || 1);
     const width = Number(frame.width) || 0;
     const length = Number(frame.length) || 0;
     const bend = (Number(frame.bend_rate) || 0) * (Number(frame.bend_count) || 0);
-    const pendingSheetArea = { '4x7': 28, '5x7': 35, '4x8': 32, '5x8': 40, '4x10': 40, '5x10': 50 }[frame.sheet_size || '4x8'] || 32
+    const pendingSheetSize = String(frame.sheet_size || '4x8').match(/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i)
+    const pendingSheetArea = pendingSheetSize
+      ? Number(pendingSheetSize[1]) * Number(pendingSheetSize[2])
+      : 32
+    const stockMaterial = normalizePendingStockMaterial(frame.cnc_material || frame.material);
+    const stockGauge = frame.bill_category === 'cnc_only'
+      ? frame.gauge || frame.cnc_gauge
+      : frame.cnc_gauge || frame.gauge;
+    const bendingStock = frame.bill_category === 'bending_only' && stockMaterial
+      ? stockRows.find(row =>
+        row.material === stockMaterial &&
+        row.sheet_size === (frame.sheet_size || '4x8') &&
+        getStockGaugeNumber(row.gauge) === getStockGaugeNumber(stockGauge)
+      )
+      : null;
+    const bendingArea = Number(bendingStock?.kg_per_sheet) > 0
+      ? (Number(frame.bend_count) || 0) / Number(bendingStock.kg_per_sheet) * pendingSheetArea
+      : 0;
     const area = frame.bill_category === 'fancy'
       ? (Number(frame.width) || 0)
       : frame.bill_category === 'bending_only'
-        ? pendingSheetArea * pcs
+        ? bendingArea
         : ['bending_sheet', 'sheet_sale', 'only_cutting'].includes(frame.bill_category) ? 0 : width * length * pcs;
     let total = frame.bill_category === 'fancy'
       ? ((Number(frame.width) > 0 || Number(frame.rate) > 0)
@@ -525,7 +542,7 @@ function reportFrameArea(frame) {
   if (frame.bill_category === 'bending_only') {
     const match = String(frame.sheet_size || '').match(/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i)
     const sheetArea = match ? Number(match[1]) * Number(match[2]) : 32
-    return sheetArea * Math.max(1, Number(frame.pcs) || 1)
+    return area || sheetArea * Math.max(1, Number(frame.pcs) || 1)
   }
   if (frame.bill_category === 'sheet_sale' && area === 0 && match) {
     return Number(match[1]) * Number(match[2]) * Math.max(1, Number(frame.pcs) || 1);
@@ -537,7 +554,7 @@ function applyPendingStockChanges(rows, queue) {
   const adjustForBill = (bill, direction) => {
     if (!bill) return;
     for (const frame of bill.frames || []) {
-      if (!['cnc_only', 'cnc_pipe', 'bending_only', 'sheet_sale'].includes(frame.bill_category)) continue;
+      if (!['cnc_only', 'cnc_pipe', 'fancy', 'bending_only', 'sheet_sale'].includes(frame.bill_category)) continue;
       const material = normalizePendingStockMaterial(frame.cnc_material || frame.material);
       if (!material) continue;
 
@@ -548,11 +565,6 @@ function applyPendingStockChanges(rows, queue) {
       const presetSheetArea = { '4x7': 28, '5x7': 35, '4x8': 32, '5x8': 40, '4x10': 40, '5x10': 50 }[frame.sheet_size || '4x8']
       const customSheetMatch = String(frame.sheet_size || '').match(/^(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i)
       const sheetArea = presetSheetArea || (customSheetMatch ? Number(customSheetMatch[1]) * Number(customSheetMatch[2]) : 32);
-      const sheetsNeeded = frame.bill_category === 'sheet_sale' || frame.bill_category === 'bending_only'
-        ? Math.max(1, Number(frame.pcs) || 1)
-        : (area > 0 ? Math.round((area / sheetArea) * 100) / 100 : 0);
-      if (sheetsNeeded <= 0) continue;
-
       const gauge = frame.bill_category === 'pipe_grill'
         ? frame.pipe_gauge || frame.gauge || ''
         : frame.bill_category === 'sheet_sale'
@@ -569,6 +581,17 @@ function applyPendingStockChanges(rows, queue) {
           getStockGaugeNumber(row.gauge) === getStockGaugeNumber(gauge)
         ))
       );
+      const sheetsNeeded = frame.bill_category === 'sheet_sale'
+        ? Math.max(1, Number(frame.pcs) || 1)
+        : frame.bill_category === 'bending_only'
+          ? Math.max(
+            Math.max(1, Number(frame.pcs) || 1),
+            Number(existing?.kg_per_sheet) > 0
+              ? (Number(frame.bend_count) || 0) / Number(existing.kg_per_sheet)
+              : 0
+          )
+          : (area > 0 ? area / sheetArea : 0);
+      if (sheetsNeeded <= 0) continue;
       if (existing) {
         existing.quantity = Math.max(0, (Number(existing.quantity) || 0) + direction * sheetsNeeded);
         existing.pending_changes = true;
@@ -617,13 +640,13 @@ function applyPendingStockChanges(rows, queue) {
     }
 
     if (operation.kind === 'bill') {
-      adjustForBill(calculatePendingBill(operation), -1);
+      adjustForBill(calculatePendingBill(operation, null, rows), -1);
       continue;
     }
     if (operation.kind === 'bill_update') {
       const before = operation.before || getCachedBill(resolveBillId(operation.body.id));
       adjustForBill(before, 1);
-      adjustForBill(calculatePendingBill(operation, before), -1);
+      adjustForBill(calculatePendingBill(operation, before, rows), -1);
       continue;
     }
     if (operation.kind === 'bill_delete') {
@@ -641,6 +664,29 @@ function addQueuedChanges(url, response) {
     result = JSON.parse(JSON.stringify(response));
   } catch {
     return response;
+  }
+
+  if (path.endsWith('/add_profit.php') && Array.isArray(result.data)) {
+    const from = parsed.searchParams.get('from') || '';
+    const to = parsed.searchParams.get('to') || '';
+    const entries = new Map(result.data.map(entry => [String(entry.id), entry]));
+    for (const operation of queue.filter(item => item.kind === 'add_profit')) {
+      const date = String(operation.body.profit_date || '');
+      if ((from && date < from) || (to && date > to)) continue;
+      entries.set(`pending-${operation.id}`, {
+        id: `pending-${operation.id}`,
+        description: operation.body.description,
+        amount: Number(operation.body.amount) || 0,
+        profit_date: date,
+        created_at: operation.queuedAt,
+        pending: true,
+      });
+    }
+    result.data = [...entries.values()].sort((a, b) =>
+      String(b.profit_date || '').localeCompare(String(a.profit_date || '')) ||
+      String(b.created_at || '').localeCompare(String(a.created_at || ''))
+    );
+    result.total = result.data.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
   }
 
   if (path.endsWith('/bills.php')) {
@@ -930,7 +976,7 @@ function addQueuedChanges(url, response) {
       if (!before) continue;
       changeBillReport(before, -1);
       if (operation.kind === 'bill_update') {
-        changeBillReport(calculatePendingBill(operation, before), 1);
+        changeBillReport(calculatePendingBill(operation, before, result.stock || []), 1);
       }
     }
 
@@ -1198,6 +1244,12 @@ function getCachedBill(id) {
   return getCachedResponse(key)?.data;
 }
 
+function getCachedStockRows() {
+  const key = API_CACHE_PREFIX + encodeURIComponent(`${API_BASE}/stock.php?action=list`);
+  const rows = getCachedResponse(key)?.data;
+  return Array.isArray(rows) ? rows : [];
+}
+
 function saveCachedResponse(key, data) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
@@ -1370,6 +1422,13 @@ export const api = {
   deleteExpense: (type, id) => request(`/expenses.php?type=${type}&id=${id}`, { method: 'DELETE' }),
   updateExpense: (type, body) => request(`/expenses.php?type=${type}&action=update`, { method: 'POST', body: JSON.stringify(body) }),
   addProfit: (body) => request('/add_profit.php', { method: 'POST', body: JSON.stringify(body) }),
+  listAddProfit: (from = '', to = '') => {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const query = params.toString();
+    return request(`/add_profit.php${query ? `?${query}` : ''}`);
+  },
 
   // Reports
   report: (period, from = '', to = '') => {
