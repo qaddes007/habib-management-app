@@ -26,7 +26,15 @@ jobs:
         shell: pwsh
         run: |
           $package = Get-Content package.json -Raw | ConvertFrom-Json
-          $releasePatch = [int]${{ github.run_number }} + 22
+          $releasePatch = ([version]$package.version).Build + 1
+          $remoteTags = git ls-remote --tags origin 'refs/tags/v1.1.*'
+          if ($LASTEXITCODE -ne 0) { throw "Could not list existing release tags." }
+          foreach ($remoteTag in $remoteTags) {
+            if ($remoteTag -match 'refs/tags/v1\.1\.(\d+)') {
+              $tagPatch = [int]$Matches[1]
+              if ($tagPatch -ge $releasePatch) { $releasePatch = $tagPatch + 1 }
+            }
+          }
           $package.version = "1.1.$releasePatch"
           $package | ConvertTo-Json -Depth 100 | Set-Content package.json
           $tag = "v$($package.version)"
