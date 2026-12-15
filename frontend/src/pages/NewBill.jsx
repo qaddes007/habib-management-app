@@ -331,7 +331,7 @@ function FrameCard({ frame, index, onChange, onRemove, canRemove, stockRows }) {
               <input value={frame.gauge || ''} onChange={e => onChange({ ...frame, gauge: e.target.value, cnc_gauge: e.target.value })} placeholder="Enter gauge" />
             </div>
             <div className="form-group">
-              <label>Sheet Size Used</label>
+              <label>Sheet Size</label>
               <input value={frame.sheet_size || ''} onChange={e => set('sheet_size', e.target.value)} placeholder="Enter sheet size" />
             </div>
             <div className="form-group">
