@@ -329,6 +329,7 @@ try {
             UNION ALL SELECT expense_date FROM expenses
             UNION ALL SELECT expense_date FROM personal_expenses
         ) activity_dates
+        WHERE activity_date >= '2000-01-01'
     ");
     $firstActivityDate = $firstActivityStmt->fetchColumn();
     $monthCursor = new DateTime($currentDate);
