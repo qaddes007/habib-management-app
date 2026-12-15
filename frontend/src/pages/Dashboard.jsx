@@ -43,6 +43,7 @@ export default function Dashboard({ toast }) {
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [dashboardBlurred, setDashboardBlurred] = useState(() => localStorage.getItem('habib-dashboard-blurred') === 'true')
   const [expenseModal, setExpenseModal] = useState(false)
   const [expenseCategory, setExpenseCategory] = useState('All')
   const [expenseRows, setExpenseRows] = useState([])
@@ -143,7 +144,23 @@ export default function Dashboard({ toast }) {
           </div>
         </div>
       )}
-      <div className="stats-bar">
+      <div className="dashboard-privacy-control">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-label={dashboardBlurred ? 'Show dashboard values' : 'Blur dashboard values'}
+          aria-pressed={dashboardBlurred}
+          title={dashboardBlurred ? 'Show dashboard values' : 'Blur dashboard values'}
+          onClick={() => setDashboardBlurred(previous => {
+            const next = !previous
+            localStorage.setItem('habib-dashboard-blurred', String(next))
+            return next
+          })}
+        >
+          <span aria-hidden="true">&#128065;</span>
+        </button>
+      </div>
+      <div className={`stats-bar dashboard-sensitive${dashboardBlurred ? ' dashboard-sensitive-blurred' : ''}`}>
         <div className="stat-card"><div className="label">Bills (This Month)</div><div className="value">{data ? data.current_month_bill_count ?? 0 : '—'}</div></div>
 
         <div className="stat-card">
@@ -244,7 +261,7 @@ export default function Dashboard({ toast }) {
         </div>
       )}
 
-      <div className="container">
+      <div className={`container dashboard-sensitive${dashboardBlurred ? ' dashboard-sensitive-blurred' : ''}`}>
         <div className="page-title">
           <span>📊 Overview</span>
           <div className="btn-group">

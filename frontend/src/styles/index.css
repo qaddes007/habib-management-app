@@ -152,6 +152,22 @@ a:hover { color: var(--text-orange); }
   background: var(--bg-soft);
   border-bottom: 1px solid var(--border);
 }
+.dashboard-privacy-control {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 24px 0;
+}
+.dashboard-privacy-control button {
+  min-width: 38px;
+  font-size: 1rem;
+}
+.dashboard-sensitive {
+  transition: filter 160ms ease;
+}
+.dashboard-sensitive-blurred {
+  filter: blur(7px);
+  user-select: none;
+}
 .stat-card {
   background: var(--card-bg);
   border-radius: var(--radius);

@@ -6,7 +6,9 @@ const BILL_ID_MAP_KEY = 'habib-offline-bill-ids:v1';
 const RECORD_ID_MAP_KEY = 'habib-offline-record-ids:v1';
 const OUTBOX_EVENT = 'habib-outbox';
 const SYNC_EVENT = 'habib-sync';
+const OFFLINE_FAILURE_THRESHOLD = 3;
 let apiOnline = true;
+let apiFailureCount = 0;
 let outboxSyncInProgress = false;
 
 export function isApiOnline() {
@@ -20,7 +22,13 @@ function getLegacyCachedResponse(requestUrl) {
 }
 
 export function setApiOnline(online) {
-  apiOnline = online;
+  if (online) {
+    apiFailureCount = 0;
+    apiOnline = true;
+    return;
+  }
+  apiFailureCount += 1;
+  if (apiFailureCount >= OFFLINE_FAILURE_THRESHOLD) apiOnline = false;
 }
 
 function readOutbox() {
