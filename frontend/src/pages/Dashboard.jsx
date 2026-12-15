@@ -66,8 +66,17 @@ export default function Dashboard({ toast }) {
     setError('')
     setLoading(true)
     try {
-      const result = await api.report(period, dateFrom, dateTo)
+      let result = await api.report(period, dateFrom, dateTo)
       if (currentRequest !== requestId.current) return
+      if (!isApiOnline()) {
+        try {
+          const reportSummary = await api.report('daily')
+          if (currentRequest !== requestId.current) return
+          if (Array.isArray(reportSummary.month_profits)) {
+            result = { ...result, month_profits: reportSummary.month_profits }
+          }
+        } catch {}
+      }
       const nextSnapshot = {
         data: result,
         savedAt: isApiOnline() ? new Date().toISOString() : getSnapshotSavedAt(cacheKey),
