@@ -382,11 +382,7 @@ export default function Reports({ toast }) {
 
       <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16 }}>
         <div className="stat-card"><div className="label">Previous Profit</div><div className="value">{fmt(previousMonthProfit)}</div></div>
-        <div className="stat-card green">
-          <div className="label">Sale Received (This Month)</div>
-          <div className="value">{fmt(currentMonthReceived)}</div>
-          <small className="text-muted">Add Profit: {fmt(data.current_month_add_profit)}</small>
-        </div>
+        <div className="stat-card green"><div className="label">Sale Received (This Month)</div><div className="value">{fmt(currentMonthReceived)}</div></div>
         <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{fmt(grandTotal)}</div></div>
         <div className="stat-card green"><div className="label">Last Profit (This Month)</div><div className="value">{fmt(currentMonthProfit)}</div></div>
       </div>
