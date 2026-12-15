@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, fmt, CAT_LABELS, isApiOnline } from '../api/client'
 import { useAutoRefresh } from '../hooks/useLiveSync'
 
-const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utility Bills', 'Transport', 'Salaries', 'Material Sheets', 'Tools', 'Others']
+const EXPENSE_CATEGORIES = ['All', 'Food', 'General', 'Utility Bills', 'Transport', 'Salaries', 'Material Sheets', 'Tools', 'Others', 'Bill-linked personal costs']
 
 function getPeriodDates(period) {
   const now = new Date()
@@ -51,11 +51,12 @@ export default function Dashboard({ toast }) {
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [dashboardBlurred, setDashboardBlurred] = useState(() => localStorage.getItem('habib-dashboard-blurred') === 'true')
+  const [dashboardBlurred, setDashboardBlurred] = useState(true)
   const [expenseModal, setExpenseModal] = useState(false)
   const [expenseCategory, setExpenseCategory] = useState('All')
   const [expenseRows, setExpenseRows] = useState([])
   const [expenseTotal, setExpenseTotal] = useState(0)
+  const [expenseLoading, setExpenseLoading] = useState(false)
   const [unpaidModal, setUnpaidModal] = useState(false)
   const [unpaidBills, setUnpaidBills] = useState([])
   const [unpaidLoading, setUnpaidLoading] = useState(false)
@@ -106,19 +107,32 @@ export default function Dashboard({ toast }) {
   const data = snapshot?.data
   const r = data?.revenue || {}
   const monthProfits = data?.month_profits || []
+  const previousMonthProfit = Number(monthProfits[0]?.monthly_profit) || 0
   const cumulativePreviousProfit = monthProfits[0]?.profit ?? 0
-  const grandTotal = (Number(cumulativePreviousProfit) || 0) + (Number(data?.current_month_received) || 0)
-  const currentMonthProfit = grandTotal - (Number(data?.current_month_expenses) || 0)
+  const currentMonthReceived = Number(data?.current_month_received) || 0
+  const currentMonthExpenses = Number(data?.current_month_expenses) || 0
+  const grandTotal = (Number(cumulativePreviousProfit) || 0) + currentMonthReceived
+  const currentMonthProfit = grandTotal - currentMonthExpenses
 
   useEffect(() => {
     if (!expenseModal) return
-    api.listExpenses('all', dateFrom, dateTo, expenseCategory)
+    let active = true
+    const now = new Date()
+    const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+    const to = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    setExpenseLoading(true)
+    setExpenseRows([])
+    setExpenseTotal(0)
+    api.listExpenses('all', from, to, expenseCategory)
       .then(d => {
+        if (!active) return
         setExpenseRows(d.data || [])
         setExpenseTotal(d.total || 0)
       })
-      .catch(e => toast(e.message, true))
-  }, [expenseModal, expenseCategory, dateFrom, dateTo, toast])
+      .catch(e => { if (active) toast(e.message, true) })
+      .finally(() => { if (active) setExpenseLoading(false) })
+    return () => { active = false }
+  }, [expenseModal, expenseCategory, toast])
 
   useEffect(() => {
     if (!unpaidModal) return
@@ -167,11 +181,7 @@ export default function Dashboard({ toast }) {
           aria-label={dashboardBlurred ? 'Show dashboard values' : 'Blur dashboard values'}
           aria-pressed={dashboardBlurred}
           title={dashboardBlurred ? 'Show dashboard values' : 'Blur dashboard values'}
-          onClick={() => setDashboardBlurred(previous => {
-            const next = !previous
-            localStorage.setItem('habib-dashboard-blurred', String(next))
-            return next
-          })}
+          onClick={() => setDashboardBlurred(previous => !previous)}
         >
           <span aria-hidden="true">&#128065;</span>
         </button>
@@ -181,10 +191,14 @@ export default function Dashboard({ toast }) {
 
         <div className="stat-card">
           <div className="label">Previous Profit</div>
-          <div className="value">{data ? fmt(cumulativePreviousProfit) : '—'}</div>
+          <div className="value">{data ? fmt(previousMonthProfit) : '—'}</div>
         </div>
 
-        <div className="stat-card green"><div className="label">Sale - Received (This Month)</div><div className="value">{data ? fmt(data.current_month_received) : '—'}</div></div>
+        <div className="stat-card green">
+          <div className="label">Sale - Received (This Month)</div>
+          <div className="value">{data ? fmt(data.current_month_received) : '—'}</div>
+          {data && <small className="text-muted">Add Profit: {fmt(data.current_month_add_profit)}</small>}
+        </div>
         <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{data ? fmt(grandTotal) : '—'}</div></div>
         <button type="button" className="stat-card red" onClick={() => setUnpaidModal(true)} style={{ cursor: 'pointer', textAlign: 'left', border: 0 }}>
           <div className="label">Sale - Unpaid</div>
@@ -220,7 +234,8 @@ export default function Dashboard({ toast }) {
               <table>
                 <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead>
                 <tbody>
-                  {expenseRows.length === 0 && <tr><td colSpan={4} className="empty-state">No expenses</td></tr>}
+                  {expenseLoading && <tr><td colSpan={4} className="loading">Loading…</td></tr>}
+                  {!expenseLoading && expenseRows.length === 0 && <tr><td colSpan={4} className="empty-state">No expenses this month</td></tr>}
                   {expenseRows.map(row => (
                     <tr key={`${row.expense_type}-${row.id}`}>
                       <td>{row.expense_date}</td>

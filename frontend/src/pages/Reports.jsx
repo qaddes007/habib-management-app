@@ -114,9 +114,10 @@ export default function Reports({ toast }) {
 
   if (!data) return <div className="loading">Loading reports…</div>
   const r = data.revenue || {}
-  const previousProfit = Number(data.month_profits?.[0]?.profit) || 0
+  const previousMonthProfit = Number(data.month_profits?.[0]?.monthly_profit) || 0
+  const cumulativePreviousProfit = Number(data.month_profits?.[0]?.profit) || 0
   const currentMonthReceived = Number(data.current_month_received) || 0
-  const grandTotal = previousProfit + currentMonthReceived
+  const grandTotal = cumulativePreviousProfit + currentMonthReceived
   const currentMonthProfit = grandTotal - (Number(data.current_month_expenses) || 0)
 
   const byCatAll = data.by_category || []
@@ -260,7 +261,7 @@ export default function Reports({ toast }) {
       `Food Exp: PKR ${Number(data.personal_expenses || 0).toLocaleString('en-PK')}`,
       '------------------------',
       '*Overall Profit Summary:*',
-      `Previous Profit: PKR ${previousProfit.toLocaleString('en-PK')}`,
+      `Previous Profit: PKR ${previousMonthProfit.toLocaleString('en-PK')}`,
       `Sale Received (This Month): PKR ${currentMonthReceived.toLocaleString('en-PK')}`,
       `Grand Total: *PKR ${grandTotal.toLocaleString('en-PK')}*`,
       `Last Profit (This Month): *PKR ${currentMonthProfit.toLocaleString('en-PK')}*`,
@@ -380,8 +381,12 @@ export default function Reports({ toast }) {
       </p>
 
       <div className="stats-bar" style={{ borderRadius: 10, marginBottom: 16 }}>
-        <div className="stat-card"><div className="label">Previous Profit</div><div className="value">{fmt(previousProfit)}</div></div>
-        <div className="stat-card green"><div className="label">Sale Received (This Month)</div><div className="value">{fmt(currentMonthReceived)}</div></div>
+        <div className="stat-card"><div className="label">Previous Profit</div><div className="value">{fmt(previousMonthProfit)}</div></div>
+        <div className="stat-card green">
+          <div className="label">Sale Received (This Month)</div>
+          <div className="value">{fmt(currentMonthReceived)}</div>
+          <small className="text-muted">Add Profit: {fmt(data.current_month_add_profit)}</small>
+        </div>
         <div className="stat-card green"><div className="label">Grand Total</div><div className="value">{fmt(grandTotal)}</div></div>
         <div className="stat-card green"><div className="label">Last Profit (This Month)</div><div className="value">{fmt(currentMonthProfit)}</div></div>
       </div>
