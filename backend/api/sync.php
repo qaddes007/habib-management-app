@@ -14,13 +14,6 @@ require dirname(__DIR__) . '/config/database.php';
 
 try {
     $db = getDB();
-    $db->exec("CREATE TABLE IF NOT EXISTS data_migration_batches (
-        source_id VARCHAR(64) NOT NULL,
-        batch_key VARCHAR(128) NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (source_id, batch_key)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
     ensureDataChangeCounterTable($db);
     $version = (int)$db->query('SELECT version FROM data_change_counter WHERE id=1')->fetchColumn();
     $token = substr(sha1((string)$version), 0, 12);

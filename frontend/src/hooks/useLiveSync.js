@@ -4,6 +4,7 @@ import { API_BASE, isApiOnline, setApiOnline, syncPendingChanges } from '../api/
 const POLL_INTERVAL = 3000       // Poll every 3 seconds
 const SYNC_EVENT   = 'habib-sync' // Global window event name
 const OFFLINE_FAILURE_THRESHOLD = 3
+const ONLINE_RECOVERY_THRESHOLD = 3
 
 /**
  * useLiveSync — polls /api/sync.php every 3s.
@@ -20,6 +21,7 @@ export function useLiveSync() {
   const timerRef  = useRef(null)
   const pollInFlight = useRef(false)
   const failedPolls = useRef(0)
+  const successfulPolls = useRef(0)
 
   const poll = useCallback(async () => {
     if (pollInFlight.current) return
@@ -37,8 +39,9 @@ export function useLiveSync() {
 
       const wasOffline = !isApiOnline()
       failedPolls.current = 0
+      successfulPolls.current += 1
       setApiOnline(true)
-      setOnline(true)
+      if (successfulPolls.current >= ONLINE_RECOVERY_THRESHOLD) setOnline(true)
       setLastSync(new Date())
       await syncPendingChanges()
 
@@ -51,6 +54,7 @@ export function useLiveSync() {
       lastToken.current = data.token
     } catch {
       failedPolls.current += 1
+      successfulPolls.current = 0
       setApiOnline(false)
       if (failedPolls.current >= OFFLINE_FAILURE_THRESHOLD) setOnline(false)
     } finally {

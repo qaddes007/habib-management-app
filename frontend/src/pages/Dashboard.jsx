@@ -28,6 +28,14 @@ function StatusBadge({ status }) {
   return <span className={`badge ${cls}`}>{display}</span>
 }
 
+function getSnapshotSavedAt(cacheKey) {
+  try {
+    return JSON.parse(localStorage.getItem(cacheKey) || 'null')?.savedAt || null
+  } catch {
+    return null
+  }
+}
+
 export default function Dashboard({ toast }) {
   const [period, setPeriod] = useState('range')
   const today = new Date().toISOString().slice(0, 10)
@@ -60,11 +68,10 @@ export default function Dashboard({ toast }) {
     try {
       const result = await api.report(period, dateFrom, dateTo)
       if (currentRequest !== requestId.current) return
-      if (!isApiOnline()) {
-        setSnapshot(previous => previous || { data: result, savedAt: null })
-        return
+      const nextSnapshot = {
+        data: result,
+        savedAt: isApiOnline() ? new Date().toISOString() : getSnapshotSavedAt(cacheKey),
       }
-      const nextSnapshot = { data: result, savedAt: new Date().toISOString() }
       setSnapshot(nextSnapshot)
       localStorage.setItem(cacheKey, JSON.stringify(nextSnapshot))
     } catch (e) {
