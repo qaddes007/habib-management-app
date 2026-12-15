@@ -107,9 +107,10 @@ export default function Dashboard({ toast }) {
   const r = data?.revenue || {}
   const monthProfits = data?.month_profits || []
   const previousMonthProfit = Number(monthProfits[0]?.monthly_profit) || 0
-  const cumulativePreviousProfit = monthProfits[0]?.profit ?? 0
-  const grandTotal = (Number(cumulativePreviousProfit) || 0) + (Number(data?.current_month_received) || 0)
-  const currentMonthProfit = grandTotal - (Number(data?.current_month_expenses) || 0)
+  const currentMonthReceived = Number(data?.current_month_received) || 0
+  const currentMonthExpenses = Number(data?.current_month_expenses) || 0
+  const grandTotal = previousMonthProfit + currentMonthReceived
+  const currentMonthProfit = grandTotal - currentMonthExpenses
 
   useEffect(() => {
     if (!expenseModal) return

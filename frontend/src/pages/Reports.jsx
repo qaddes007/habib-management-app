@@ -115,9 +115,8 @@ export default function Reports({ toast }) {
   if (!data) return <div className="loading">Loading reports…</div>
   const r = data.revenue || {}
   const previousMonthProfit = Number(data.month_profits?.[0]?.monthly_profit) || 0
-  const cumulativePreviousProfit = Number(data.month_profits?.[0]?.profit) || 0
   const currentMonthReceived = Number(data.current_month_received) || 0
-  const grandTotal = cumulativePreviousProfit + currentMonthReceived
+  const grandTotal = previousMonthProfit + currentMonthReceived
   const currentMonthProfit = grandTotal - (Number(data.current_month_expenses) || 0)
 
   const byCatAll = data.by_category || []
